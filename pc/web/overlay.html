@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<title>leeeed · Быстрый пульт</title>
+<style>
+  :root { --rgb: 255, 22, 68; }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #080a10;
+    color: #f3f6ff;
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  .hud {
+    width: 100%; height: 100%;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px;
+    background: radial-gradient(circle at 12% 50%, rgba(var(--rgb), 0.20), transparent 46%), #080a10;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px;
+  }
+  .brand-drag {
+    display: flex; align-items: center; gap: 5px;
+    padding: 6px 8px; border-radius: 10px;
+    background: rgba(255,255,255,0.04);
+    cursor: grab;
+  }
+  .d { width: 7px; height: 7px; border-radius: 50%; }
+  .btn-pwr {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.06);
+    color: #9aa3b8; cursor: pointer; display: grid; place-items: center;
+    transition: all 0.14s ease; flex-shrink: 0;
+  }
+  .btn-pwr.on {
+    background: rgb(var(--rgb)); color: #fff; border-color: rgba(255,255,255,0.35);
+    box-shadow: 0 0 16px rgba(var(--rgb), 0.7);
+  }
+  .bri-wrap {
+    display: flex; align-items: center; gap: 6px; width: 112px; flex-shrink: 0;
+  }
+  .bri-wrap input {
+    -webkit-appearance: none; width: 100%; height: 5px; border-radius: 99px;
+    background: rgba(255,255,255,0.16); outline: none; cursor: pointer;
+  }
+  .bri-wrap input::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; border: 2px solid #080a10;
+  }
+  .bri-val { font-size: 11px; color: #9ea7bc; min-width: 28px; font-variant-numeric: tabular-nums; }
+  .pills { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.11);
+    background: rgba(255,255,255,0.045);
+    color: #e2e8f6; font-size: 11.5px; font-weight: 560;
+    cursor: pointer; white-space: nowrap; transition: all 0.13s ease;
+  }
+  .pill:hover { background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.22); }
+  .pill.active {
+    background: rgba(var(--rgb), 0.24);
+    border-color: rgba(var(--rgb), 0.7);
+    color: #fff;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.11);
+    background: rgba(255,255,255,0.045);
+    color: #b5bfd6; font-size: 13px; cursor: pointer;
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+  .icon-btn.active { background: rgba(var(--rgb), 0.28); border-color: rgba(var(--rgb), 0.7); color: #fff; }
+</style>
+</head>
+<body>
+  <div class="hud pywebview-drag-region">
+    <div class="brand-drag" title="Перетащить пульт">
+      <span class="d" style="background:#ff1644;box-shadow:0 0 6px #ff1644"></span>
+      <span class="d" style="background:#b01eff;box-shadow:0 0 6px #b01eff"></span>
+      <span class="d" style="background:#1c76ff;box-shadow:0 0 6px #1c76ff"></span>
+      <span class="d" style="background:#00e6ff;box-shadow:0 0 6px #00e6ff"></span>
+    </div>
+
+    <button class="btn-pwr on" id="hud-pwr" title="Вкл / Выкл ленту">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+    </button>
+
+    <div class="bri-wrap" title="Яркость ленты">
+      <input type="range" id="hud-bri" min="1" max="100" value="100" />
+      <span class="bri-val" id="hud-bri-v">100%</span>
+    </div>
+
+    <div class="pills" id="hud-pills"></div>
+
+    <button class="icon-btn" id="hud-ambi" title="DXGI Ambilight">🎬</button>
+    <button class="icon-btn" id="hud-audio" title="Цветомузыка">🎵</button>
+    <button class="icon-btn" id="hud-close" title="Скрыть (Esc / Ctrl+Alt+Space)">✕</button>
+  </div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  async function api(m, ...a) {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api[m]) {
+      return await window.pywebview.api[m](...a);
+    }
+    return null;
+  }
+
+  let scenes = [];
+  let favIds = [];
+
+  function sceneDot(sc) {
+    if (sc.steps && sc.steps.length) return sc.steps[0].color;
+    if (sc.palette && sc.palette.length) return sc.palette[0];
+    return "#ff1644";
+  }
+
+  function renderPills(activeId) {
+    const box = $("hud-pills");
+    const list = favIds.map((id) => scenes.find((s) => s.id === id)).filter(Boolean).slice(0, 3);
+    box.innerHTML = "";
+    list.forEach((sc) => {
+      const b = document.createElement("button");
+      b.className = "pill" + (sc.id === activeId ? " active" : "");
+      b.innerHTML = `<span class="dot" style="background:${sceneDot(sc)}"></span><span>${sc.name.split(" ")[0]}</span>`;
+      b.title = sc.name;
+      b.onclick = () => api("start_scene", sc.id);
+      box.appendChild(b);
+    });
+  }
+
+  async function syncTick() {
+    const t = await api("get_live_tick");
+    if (!t) return;
+    const rgb = t.live_rgb || [255, 22, 68];
+    document.documentElement.style.setProperty("--rgb", `${rgb[0]},${rgb[1]},${rgb[2]}`);
+    $("hud-pwr").classList.toggle("on", Boolean(t.power));
+    if (document.activeElement !== $("hud-bri")) {
+      $("hud-bri").value = t.brightness ?? 100;
+      $("hud-bri-v").textContent = (t.brightness ?? 100) + "%";
+    }
+    $("hud-ambi").classList.toggle("active", Boolean(t.ambilight_running));
+    $("hud-audio").classList.toggle("active", Boolean(t.audio_running));
+    renderPills(t.mode === "scene" ? t.active_scene_id : null);
+  }
+
+  $("hud-pwr").onclick = () => api("toggle_power");
+  $("hud-bri").oninput = () => {
+    $("hud-bri-v").textContent = $("hud-bri").value + "%";
+    api("set_brightness", parseInt($("hud-bri").value, 10));
+  };
+  $("hud-ambi").onclick = () => api("toggle_ambilight");
+  $("hud-audio").onclick = () => api("toggle_audio");
+  $("hud-close").onclick = () => api("toggle_overlay");
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") api("toggle_overlay"); });
+
+  async function boot() {
+    const st = await api("get_full_state");
+    if (!st) { setTimeout(boot, 300); return; }
+    scenes = st.scenes || [];
+    favIds = st.favorite_scene_ids || [];
+    await syncTick();
+    setInterval(syncTick, 250);
+  }
+  window.addEventListener("pywebviewready", boot);
+  setTimeout(boot, 400);
+})();
+</script>
+</body>
+</html>

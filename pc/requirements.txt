@@ -1,0 +1,23 @@
+# Core Desktop UI & BLE
+bleak>=3.0.0
+pywebview>=6.0.0
+numpy>=2.0.0
+pillow>=11.0.0
+pystray>=0.19.5
+pynput>=1.7.6
+
+# Windows WASAPI Loopback Audio Sync
+PyAudioWPatch>=0.2.12
+
+# Hardware DXGI / Fallback Screen Capture (Ambilight)
+dxcam>=0.3.0
+mss>=10.0.0
+
+# Yandex Alice MQTT (WQTT.RU / Mosquitto)
+paho-mqtt>=2.0.0
+
+# Windows Bluetooth Radio Soft-Reset API
+winrt-Windows.Devices.Radios>=3.0.0; sys_platform == "win32"
+
+# Optional: standalone EXE packaging
+# pyinstaller>=6.10.0

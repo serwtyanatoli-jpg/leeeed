@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>leeeed</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='3' y='3' width='58' height='58' rx='15' fill='%23090c14' stroke='%23ffffff38' stroke-width='2'/%3E%3Crect x='7' y='22' width='50' height='20' rx='10' fill='%2305070c' stroke='%23ffffff22' stroke-width='1'/%3E%3Ccircle cx='14' cy='32' r='4.8' fill='%23ff1644'/%3E%3Ccircle cx='26' cy='32' r='4.8' fill='%23b01eff'/%3E%3Ccircle cx='38' cy='32' r='4.8' fill='%231c76ff'/%3E%3Ccircle cx='50' cy='32' r='4.8' fill='%2300e6ff'/%3E%3C/svg%3E" />
+  <style>
+    html,body{background:#040508;margin:0;padding:0;overflow:hidden}
+    #boot-splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#040508;opacity:1}
+  </style>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="app-booting">
+  <!-- Obsidian Pulse Animated Studio Launch Splash -->
+  <div id="boot-splash" class="boot-splash" aria-label="Загрузка leeeed" title="Нажмите, чтобы пропустить">
+    <div class="splash-aura" aria-hidden="true"></div>
+    <div class="splash-stage">
+      <div class="splash-rail" aria-hidden="true">
+        <div class="splash-rail-beam"></div>
+      </div>
+      <div class="splash-wordmark" aria-hidden="true">
+        <span class="sp-ch sp-edge" style="--i:0">l</span><span class="sp-ch sp-e" style="--i:1;--c:#ff1644">e</span><span class="sp-ch sp-e" style="--i:2;--c:#b01eff">e</span><span class="sp-ch sp-e" style="--i:3;--c:#1c76ff">e</span><span class="sp-ch sp-e" style="--i:4;--c:#00e6ff">e</span><span class="sp-ch sp-edge" style="--i:5">d</span>
+      </div>
+      <div class="splash-diodes" aria-hidden="true">
+        <span class="sp-dot" style="--i:0;--c:#ff1644"></span>
+        <span class="sp-dot" style="--i:1;--c:#b01eff"></span>
+        <span class="sp-dot" style="--i:2;--c:#1c76ff"></span>
+        <span class="sp-dot" style="--i:3;--c:#00e6ff"></span>
+      </div>
+      <div class="splash-meta">
+        <span class="splash-tagline">OBSIDIAN PULSE STUDIO</span>
+        <span class="splash-ver">v4.1</span>
+      </div>
+      <div class="splash-progress-wrap">
+        <div class="splash-progress-bar" id="splash-progress-bar"></div>
+      </div>
+      <div class="splash-status" id="splash-status">Инициализация 50 FPS BLE-движка...</div>
+    </div>
+  </div>
+  <!-- Architectural cove-light ambient wash & subtle matte grain -->
+  <div id="cove-beam"></div>
+  <div id="ambient-wash"></div>
+  <div id="grain-layer" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- ==================== SIDEBAR (Desktop) / BOTTOM DOCK (Mobile) ==================== -->
+    <aside class="sidebar">
+      <div class="brand" id="brand-home" title="leeeed — на главную">
+        <div class="wordmark-wrap">
+          <div class="wordmark" aria-label="leeeed">
+            <span class="wm-edge">l</span><span class="wm-e" data-e="0">e</span><span class="wm-e" data-e="1">e</span><span class="wm-e" data-e="2">e</span><span class="wm-e" data-e="3">e</span><span class="wm-edge">d</span>
+          </div>
+          <div class="wordmark-diodes" aria-hidden="true">
+            <span class="wm-dot" data-e="0"></span>
+            <span class="wm-dot" data-e="1"></span>
+            <span class="wm-dot" data-e="2"></span>
+            <span class="wm-dot" data-e="3"></span>
+          </div>
+        </div>
+        <div class="brand-meta">
+          <span class="platform-pill" id="platform-badge">PC · BLE</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-item active" data-tab="color">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Свет</span>
+        </button>
+        <button class="nav-item" data-tab="scenes">
+          <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>
+          <span>Сцены</span>
+        </button>
+        <button class="nav-item" data-tab="editor">
+          <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 5-7 4 4"/><path d="M3 20h18"/></svg>
+          <span>Редактор</span>
+        </button>
+        <button class="nav-item" data-tab="music">
+          <svg viewBox="0 0 24 24"><path d="M4 14v-4M8 18V6M12 20V4M16 16V8M20 13v-2"/></svg>
+          <span>Музыка</span>
+        </button>
+        <button class="nav-item pc-feature" data-tab="ambilight">
+          <svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12.5" rx="2.5"/><path d="M8.5 20h7M12 16.5V20"/></svg>
+          <span>Экран</span>
+        </button>
+        <button class="nav-item" data-tab="timers">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>
+          <span>Таймеры</span>
+        </button>
+        <button class="nav-item" data-tab="device">
+          <svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4.5V2.5L17 7 7 17"/></svg>
+          <span>Лента</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="ble-status-card" id="sidebar-ble-pill" data-goto="device">
+          <span class="status-dot" id="ble-dot"></span>
+          <div class="ble-status-copy">
+            <div class="ble-status-name" id="ble-label">Не подключено</div>
+            <div class="ble-status-sub" id="ble-sub-label">Нажмите для связи</div>
+          </div>
+          <div class="ble-fps-chip" id="sidebar-fps-chip">—</div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN STUDIO STAGE ==================== -->
+    <main class="main-area">
+      <!-- Slim Architectural Top Strip Header -->
+      <header class="topbar">
+        <div class="topbar-brand-mobile">
+          <div class="wordmark wordmark-sm">
+            <span class="wm-edge">l</span><span class="wm-e" data-e="0">e</span><span class="wm-e" data-e="1">e</span><span class="wm-e" data-e="2">e</span><span class="wm-e" data-e="3">e</span><span class="wm-edge">d</span>
+          </div>
+          <button class="mobile-ble-chip" id="mobile-ble-chip" data-goto="device">
+            <span class="status-dot" id="mobile-ble-dot"></span>
+            <span id="mobile-ble-label">BLE</span>
+          </button>
+        </div>
+
+        <!-- Realistic Cove-Light LED Rail Simulator -->
+        <div class="strip-stage" title="Живой свет 20м ленты в реальном времени (60 FPS)">
+          <div class="strip-bloom" id="strip-bloom"></div>
+          <div class="strip-rail">
+            <div class="strip-core" id="led-strip-bar"></div>
+          </div>
+        </div>
+
+        <button class="power-btn on" id="power-btn" title="Включить / Выключить (Ctrl+Alt+L)">
+          <svg viewBox="0 0 24 24"><path d="M12 2.5v9.5M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+        </button>
+      </header>
+
+      <!-- ==================== TAB PAGES ==================== -->
+      <div class="pages">
+
+        <!-- ==================== TAB 1: COLOR STUDIO ==================== -->
+        <section class="page active" id="page-color">
+          <div class="bento-color">
+            <!-- Left: Precision HiDPI Color Disc -->
+            <div class="card wheel-card">
+              <div class="card-head">
+                <div>
+                  <h2>Палитра света</h2>
+                  <p class="sub">Точный выбор оттенка с плавным переходом</p>
+                </div>
+                <div class="hex-input-wrap" title="Введите или вставьте HEX-код цвета">
+                  <span class="hex-dot" id="hex-dot"></span>
+                  <input type="text" id="hex-input" value="#FF1E42" maxlength="7" spellcheck="false" />
+                </div>
+              </div>
+
+              <div class="wheel-stage">
+                <div class="wheel-halo" id="wheel-halo"></div>
+                <div class="wheel-wrap">
+                  <canvas id="color-wheel" width="520" height="520"></canvas>
+                  <div class="wheel-cursor" id="wheel-cursor"></div>
+                </div>
+              </div>
+
+              <div class="color-tools-row">
+                <div class="rgb-pills">
+                  <label><span>R</span><input type="number" id="input-r" min="0" max="255" value="255" /></label>
+                  <label><span>G</span><input type="number" id="input-g" min="0" max="255" value="30" /></label>
+                  <label><span>B</span><input type="number" id="input-b" min="0" max="255" value="66" /></label>
+                </div>
+                <div class="row-gap">
+                  <input type="color" id="native-color-picker" value="#ff1e42" title="Системная палитра" />
+                  <button class="btn-secondary btn-sm pc-native-only" id="btn-eyedropper" data-tip="Через 2 секунды захватит точный цвет пикселя прямо под курсором мыши на любом окне или обоях ПК">
+                    <svg class="ic-sm" viewBox="0 0 24 24"><path d="M19 5l-3 3m-1-2l3 3-9.5 9.5L4 20l1.5-4.5L15 6z"/></svg>
+                    Пипетка
+                  </button>
+                </div>
+              </div>
+
+              <!-- Auto-Computed Color Harmonies -->
+              <div class="harmonies-bar">
+                <span class="micro-label">Гармонии <span class="tip-q" data-tip="Автоматически подобранные сочетаемые оттенки к текущему цвету (аналоговые, триада и контрастный)">?</span></span>
+                <div class="harmony-dots" id="harmony-dots"></div>
+              </div>
+            </div>
+
+            <!-- Right Column: White Temperature, Transition Smoothness & Favorites -->
+            <div class="stack">
+              <div class="card">
+                <div class="card-head compact">
+                  <h3>Температура белого <span class="tip-q" data-tip="Регулирует оттенок белого в Кельвинах: 2000K — тёплый уютный свет свечи, 6500K — бодрый холодный дневной свет">?</span></h3>
+                  <div class="row-gap" id="kelvin-val-wrap">
+                    <span class="val-badge" id="kelvin-val">3200K</span>
+                  </div>
+                </div>
+                <input type="range" class="range-kelvin" id="kelvin-slider" min="1800" max="8000" step="100" value="3200" />
+                <div class="chip-row">
+                  <button class="chip" data-kelvin="2000">Свеча</button>
+                  <button class="chip" data-kelvin="2700">Тёплый</button>
+                  <button class="chip" data-kelvin="4200">Нейтральный</button>
+                  <button class="chip" data-kelvin="6500">Дневной</button>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="card-head compact">
+                  <h3>Плавность смены <span class="tip-q" data-tip="Длительность мягкого перетекания (кроссфейда) при выборе нового цвета, переключении сцены или включении/выключении ленты">?</span></h3>
+                  <span class="sub-inline" id="transition-hint">Шёлковый кроссфейд</span>
+                </div>
+                <div class="segmented" id="transition-seg">
+                  <button class="seg-btn" data-ms="0">Мгновенно</button>
+                  <button class="seg-btn active" data-ms="360">Мягко 0.36с</button>
+                  <button class="seg-btn" data-ms="800">Кино 0.8с</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head compact">
+                  <h3>Избранные цвета</h3>
+                  <div class="row-gap">
+                    <button class="btn-ghost btn-xs" id="toggle-fav-edit">Удалить</button>
+                    <button class="btn-secondary btn-xs" id="add-fav-color">+ Сохранить</button>
+                  </div>
+                </div>
+                <div class="swatch-grid" id="favorite-swatches"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pinned / Quick Scenes Strip -->
+          <div class="card section-gap">
+            <div class="card-head compact">
+              <div class="row-gap">
+                <h2>Быстрые сцены</h2>
+                <span class="micro-badge">50 FPS Flow</span>
+              </div>
+              <button class="btn-ghost btn-xs" data-goto="scenes">Все 33 сцены →</button>
+            </div>
+            <div class="quick-scenes-grid" id="quick-scenes-grid"></div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: SCENES GALLERY ==================== -->
+        <section class="page" id="page-scenes">
+          <div class="card toolbar-card">
+            <div class="toolbar-top">
+              <div class="search-wrap">
+                <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input type="text" id="scene-search" placeholder="Поиск сцены..." />
+              </div>
+              <div class="row-gap">
+                <button class="btn-ghost btn-sm" id="btn-reset-defaults" title="Восстановить стандартные сцены">↻ Стандартные</button>
+                <button class="btn-primary btn-sm" id="btn-new-scene">+ Создать</button>
+              </div>
+            </div>
+            <div class="cat-pills" id="scene-categories">
+              <button class="chip active" data-cat="all">Все</button>
+              <button class="chip" data-cat="__fav__">★ Избранные</button>
+              <button class="chip" data-cat="Романтика">Романтика</button>
+              <button class="chip" data-cat="Быт и День">Быт и День</button>
+              <button class="chip" data-cat="Необычные">Необычные</button>
+              <button class="chip" data-cat="Атмосфера">Атмосфера</button>
+              <button class="chip" data-cat="Праздник">Праздник</button>
+              <button class="chip" data-cat="Мои">Мои</button>
+            </div>
+          </div>
+
+          <div class="scenes-grid" id="scenes-grid"></div>
+        </section>
+
+        <!-- ==================== TAB 3: VISUAL TIMELINE EDITOR ==================== -->
+        <section class="page" id="page-editor">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Конструктор сцен</h2>
+                <p class="sub">Собственные шёлковые градиенты и живые генераторы</p>
+              </div>
+              <div class="row-gap">
+                <button class="btn-ghost btn-sm" id="btn-export-scenes">Экспорт</button>
+                <button class="btn-ghost btn-sm" id="btn-import-scenes">Импорт</button>
+              </div>
+            </div>
+
+            <!-- Quick Templates -->
+            <div class="chip-row" style="margin-bottom:14px;">
+              <span class="micro-label" style="align-self:center;margin-right:4px;">Шаблоны:</span>
+              <button class="chip" data-tpl="duo">2 цвета шёлк</button>
+              <button class="chip" data-tpl="ny">Новогодний поток</button>
+              <button class="chip" data-tpl="dawn">Рассвет</button>
+              <button class="chip" data-tpl="pulse">Ритм-пульс</button>
+            </div>
+
+            <div class="editor-top">
+              <div class="field">
+                <label>Название сцены</label>
+                <input type="text" id="ed-name" placeholder="Например: Новогодняя ночь" />
+              </div>
+              <div class="field">
+                <label>Категория</label>
+                <select id="ed-category">
+                  <option value="Мои">Мои</option>
+                  <option value="Романтика">Романтика</option>
+                  <option value="Быт и День">Быт и День</option>
+                  <option value="Необычные">Необычные</option>
+                  <option value="Атмосфера">Атмосфера</option>
+                  <option value="Праздник">Праздник</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Режим</label>
+                <select id="ed-type">
+                  <option value="timeline">Таймлайн / Градиент</option>
+                  <option value="generator">Живой генератор</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Interactive Proportional Timeline Preview -->
+            <div class="editor-stage">
+              <div class="timeline-track-wrap">
+                <div class="timeline-segments" id="ed-timeline-segments"></div>
+                <div class="timeline-playhead" id="ed-playhead"></div>
+              </div>
+              <div class="editor-stage-foot">
+                <div class="row-gap">
+                  <span class="editor-live-dot" id="ed-live-dot"></span>
+                  <span class="sub-inline" id="ed-live-label">Предпросмотр: #FF0026</span>
+                </div>
+                <div class="row-gap">
+                  <label class="toggle-chip" data-tip="Отправляет черновик сцены напрямую на вашу ленту в реальном времени, пока вы крутите цвета и длительности">
+                    <input type="checkbox" id="ed-live-strip-toggle" />
+                    <span>Тест на ленте</span>
+                  </label>
+                  <button class="btn-ghost btn-xs" id="ed-toggle-preview">Пауза</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Timeline Steps Panel -->
+            <div id="ed-timeline-panel">
+              <div class="card-head compact" style="margin-top:16px;">
+                <h3>Узлы градиента <span class="tip-q" data-tip="Шёлковый поток (Flow) плавно ведёт цвет по кривой без остановок на узлах. Косинус — мягкое торможение на каждом цвете. Шаг — чёткое переключение.">?</span></h3>
+                <button class="btn-secondary btn-xs" id="ed-add-step">+ Добавить цвет</button>
+              </div>
+              <div class="steps-list" id="ed-steps-list"></div>
+            </div>
+
+            <!-- Procedural Generator Panel -->
+            <div id="ed-generator-panel" class="hidden">
+              <div class="grid-2" style="margin-top:14px;">
+                <div class="field">
+                  <label>Алгоритм генератора</label>
+                  <select id="ed-engine">
+                    <option value="aurora">Северное сияние</option>
+                    <option value="lava">Лава-лампа</option>
+                    <option value="ocean">Океанские волны</option>
+                    <option value="heartbeat">Пульс сердца</option>
+                    <option value="fire">Камин / Пламя</option>
+                    <option value="candle">Мягкая свеча</option>
+                    <option value="storm">Гроза и молнии</option>
+                    <option value="rainbow">Шёлковая радуга</option>
+                    <option value="breathe">Дыхание</option>
+                    <option value="sparkle">Искры / Биолюминесценция</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label id="ed-intensity-label">Интенсивность (<span id="ed-intensity-val">80%</span>)</label>
+                  <input type="range" id="ed-intensity" min="0.1" max="1.0" step="0.05" value="0.8" />
+                </div>
+              </div>
+              <div class="card-head compact" style="margin-top:14px;">
+                <h3>Палитра</h3>
+                <button class="btn-secondary btn-xs" id="ed-add-pal">+ Цвет</button>
+              </div>
+              <div class="pal-list" id="ed-pal-list"></div>
+            </div>
+
+            <div class="editor-actions">
+              <button class="btn-primary" id="ed-save-run">Сохранить и запустить</button>
+              <button class="btn-secondary" id="ed-save-only">Сохранить</button>
+              <button class="btn-ghost" id="ed-reset-new">Очистить</button>
+            </div>
+          </div>
+
+          <div class="card hidden section-gap" id="json-transfer-box">
+            <div class="card-head compact">
+              <h3 id="json-box-title">Перенос сцен</h3>
+              <button class="btn-ghost btn-xs" id="json-box-close">Закрыть</button>
+            </div>
+            <textarea id="json-textarea" rows="5" placeholder="Вставьте JSON сцен..."></textarea>
+            <div class="row-gap" style="margin-top:10px;">
+              <button class="btn-primary btn-sm" id="json-action-btn">Применить</button>
+              <span class="sub-inline" id="json-status"></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: STUDIO MUSIC SYNC ==================== -->
+        <section class="page" id="page-music">
+          <div class="card">
+            <div class="card-head">
+              <div style="min-width:0;">
+                <h2 id="music-heading">Системная цветомузыка ПК</h2>
+                <p class="sub" id="music-sub">16-полосный FFT WASAPI · автопереключение при смене наушников</p>
+              </div>
+              <div class="row-gap" style="flex-shrink:0;">
+                <button class="btn-ghost btn-sm" id="btn-audio-reset" data-tip="Сбросить ползунки и параметры цветомузыки на стандартные значения">↺ Сбросить</button>
+                <button class="btn-primary" id="btn-toggle-audio">Запустить</button>
+              </div>
+            </div>
+
+            <!-- 16-Band Pro Spectrum with Peak-Hold Caps -->
+            <div class="spectrum-stage">
+              <div class="spectrum-bars" id="spectrum-bars"></div>
+              <div class="spectrum-bands-labels">
+                <span>SUB</span>
+                <span>BASS</span>
+                <span>MID</span>
+                <span>HIGH</span>
+              </div>
+              <div class="spectrum-footer">
+                <span class="sub-inline truncate" id="audio-active-dev">Источник: системный звук Windows</span>
+                <div class="audio-hit-pills">
+                  <span class="beat-pill kick-pill" id="kick-pill">KICK</span>
+                  <span class="beat-pill snare-pill" id="snare-pill">SNARE</span>
+                  <span class="beat-pill drop-pill" id="drop-pill">DROP</span>
+                </div>
+              </div>
+            </div>
+            <div class="error-banner hidden" id="audio-error-banner"></div>
+
+            <div class="grid-2" style="margin-top:16px;">
+              <div class="stack">
+                <!-- PC Output Device Picker (Direct WASAPI Loopback from Speakers/BT/Headphones!) -->
+                <div class="field pc-feature">
+                  <label>Источник звука (Колонка / BT / Наушники) <span class="tip-q" data-tip="Режим «Авто» считывает цифровой звук напрямую с любого выхода Windows (включая Bluetooth-колонки и наушники) без микрофона и шумов комнаты">?</span></label>
+                  <div class="inline-select-row">
+                    <select id="audio-device-select"></select>
+                    <button class="btn-secondary btn-icon" id="btn-refresh-audio" data-tip="Обновить список подключённых колонок, Bluetooth-устройств и микрофонов">↻</button>
+                  </div>
+                </div>
+
+                <!-- Android Direct System Output (BT Speaker / Phone) vs Mic Switch -->
+                <div class="field android-ble-only">
+                  <label>Источник звука телефона <span class="tip-q" data-tip="«Звук / BT-колонка» считывает цифровой поток прямо из аудиосистемы Android (без микрофона и задержек). Если плеер защищён DRM — выберите «Микрофон»">?</span></label>
+                  <div class="segmented" id="android-audio-src-seg">
+                    <button class="seg-btn active" data-asrc="system">🔊 Звук / BT-колонка</button>
+                    <button class="seg-btn" data-asrc="mic">🎤 Микрофон</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label>Режим цветомузыки <span class="tip-q" data-tip="12 алгоритмов реакции на музыку: точные триггеры на кики (бочку), снейр/клэп, глубокий саб-бас 808, клубный сайчейн, взрыв на дропах, вокал + хэты, частоты и чилл">?</span></label>
+                  <div class="mode-grid-3" id="audio-reaction-seg">
+                    <button class="seg-btn" data-react="kick_only">Только кик</button>
+                    <button class="seg-btn" data-react="kick_snare">Кик + Снейр</button>
+                    <button class="seg-btn active" data-react="bass_punch">Удар баса</button>
+                    <button class="seg-btn" data-react="sub_808">808 / Саб-бас</button>
+                    <button class="seg-btn" data-react="kick_invert">Кик-сайчейн</button>
+                    <button class="seg-btn" data-react="drop_rush">Дроп-взрыв</button>
+                    <button class="seg-btn" data-react="beat_cycle">На бит</button>
+                    <button class="seg-btn" data-react="freq_flow">Частоты</button>
+                    <button class="seg-btn" data-react="vocal_spark">Вокал + Хэты</button>
+                    <button class="seg-btn" data-react="party_strobe">Рейв / Строб</button>
+                    <button class="seg-btn" data-react="spectrum_hue">Спектр</button>
+                    <button class="seg-btn" data-react="energy_glow">Чилл / Lo-Fi</button>
+                  </div>
+                  <div class="audio-mode-desc" id="audio-mode-desc">Атмосферный фон средних и верхов + сочная вспышка цвета баса на каждый кик.</div>
+                </div>
+
+                <div class="field">
+                  <label>Цветовая палитра</label>
+                  <select id="audio-palette-select">
+                    <option value="new_year">Новогодний (Алый / Фиолет / Синий)</option>
+                    <option value="neon">Кибер-Неон (Фуксия / Фиолет / Циан)</option>
+                    <option value="phonk">Фонк / Дрифт (Алый / Пурпур / Белый)</option>
+                    <option value="acid">Кислотный рейв (Лайм / Фиолет / Циан)</option>
+                    <option value="fire">Огонь (Алый / Оранжевый / Золото)</option>
+                    <option value="emerald">Северное сияние (Изумруд / Циан / Индиго)</option>
+                    <option value="ice_club">Ледяной клуб (Синий / Циан / Белый)</option>
+                    <option value="rouge">Ночной бархат (Рубин / Роза / Индиго)</option>
+                    <option value="sunset">Тропический закат (Коралл / Маджента / Синий)</option>
+                    <option value="gold_vip">Золото и пурпур (Янтарь / Маджента / Белый)</option>
+                    <option value="custom">Свои цвета (Бас / Средние / Верх)</option>
+                  </select>
+                </div>
+                <div class="custom-audio-colors hidden" id="custom-audio-colors">
+                  <label>Бас <input type="color" id="audio-c-bass" value="#ff0026" /></label>
+                  <label>Средние <input type="color" id="audio-c-mid" value="#8c00ff" /></label>
+                  <label>Верх <input type="color" id="audio-c-high" value="#00b7ff" /></label>
+                </div>
+                <label class="check-row" style="margin-top:2px;">
+                  <input type="checkbox" id="audio-use-palette" checked />
+                  <span>Только цвета палитры (выкл. = авто-радуга на киках/битах) <span class="tip-q" data-tip="Включено: «Только кик», «На бит», «Дроп», «Спектр» и «Рейв» используют только выбранную палитру (или ваши «Свои цвета»). Выключено: автоматическая смена ярких цветов по всему спектру на каждый кик/бит">?</span></span>
+                </label>
+              </div>
+
+              <div class="stack">
+                <div class="slider-row">
+                  <span>Чувствительность <span class="tip-q" data-tip="Усиливает отклик на тихую музыку. Автоподстройка уровня (AGC) сама подбирает громкость, а ползунок регулирует общую «остроту» реакции">?</span></span>
+                  <input type="range" id="audio-sens" min="0.3" max="3.0" step="0.05" value="1.35" />
+                  <span class="val-badge" id="audio-sens-val">1.35×</span>
+                </div>
+                <div class="slider-row">
+                  <span>Плавность <span class="tip-q" data-tip="Чем выше значение, тем мягче и спокойнее затухают вспышки. Меньше значение — резче и динамичнее отклик на биты">?</span></span>
+                  <input type="range" id="audio-smooth" min="0.1" max="0.88" step="0.02" value="0.42" />
+                  <span class="val-badge" id="audio-smooth-val">42%</span>
+                </div>
+                <div class="slider-row">
+                  <span>Фон в тишине <span class="tip-q" data-tip="Минимальная яркость ленты в паузах между треками. Поставьте 0%, если хотите полную темноту в тишине">?</span></span>
+                  <input type="range" id="audio-floor" min="0.0" max="0.35" step="0.01" value="0.08" />
+                  <span class="val-badge" id="audio-floor-val">8%</span>
+                </div>
+                <div class="slider-row">
+                  <span>Синхр. BT-колонки <span class="tip-q" data-tip="Компенсация задержки Bluetooth-колонки (JBL, Алиса, AirPods): если лента моргает чуть раньше звука из колонки, сдвиньте на 80–160 мс для идеального совпадения">?</span></span>
+                  <input type="range" id="audio-delay" min="0" max="250" step="10" value="0" />
+                  <span class="val-badge" id="audio-delay-val">0 мс</span>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="toggle-row">
+                  <div>
+                    <div class="toggle-title">Умная тишина <span class="tip-q" data-tip="Если музыка на паузе дольше 4 секунд, лента плавно переходит в спокойное дыхание выбранного цвета, а при старте трека мгновенно возвращается в ритм">?</span></div>
+                    <div class="sub">Мягкое дыхание фонового цвета через 4с паузы</div>
+                  </div>
+                  <div class="row-gap">
+                    <input type="color" id="audio-silence-color" value="#1a1438" title="Цвет в тишине" />
+                    <label class="switch"><input type="checkbox" id="audio-silence-ret" checked /><span></span></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 5: ZERO-FREEZE DXGI AMBILIGHT ==================== -->
+        <section class="page pc-feature" id="page-ambilight">
+          <div class="card">
+            <div class="card-head">
+              <div style="min-width:0;">
+                <div class="row-gap">
+                  <h2>Ambilight — подсветка экрана</h2>
+                  <span class="micro-badge ok" id="ambi-backend-badge">DXGI GPU</span>
+                </div>
+                <p class="sub">Аппаратный захват без фризов системы · вывод сглаживается на 50 FPS</p>
+              </div>
+              <div class="row-gap" style="flex-shrink:0;">
+                <button class="btn-ghost btn-sm" id="btn-ambi-reset" data-tip="Сбросить ползунки, режим и зону Ambilight на стандартные значения">↺ Сбросить</button>
+                <button class="btn-primary" id="btn-toggle-ambilight">Включить</button>
+              </div>
+            </div>
+
+            <!-- Live Screen Monitor Stage + Color Comparison -->
+            <div class="ambi-stage-grid">
+              <div class="ambi-monitor-frame">
+                <canvas id="ambi-preview-canvas" width="240" height="135"></canvas>
+                <div class="ambi-edge-overlay hidden" id="ambi-edge-overlay"></div>
+                <div class="ambi-zone-box hidden" id="ambi-zone-box"></div>
+                <div class="ambi-taskbar-mask" id="ambi-taskbar-mask">Панель задач исключена</div>
+                <div class="ambi-idle-label" id="ambi-idle-label">Включите Ambilight для живого превью захвата</div>
+              </div>
+
+              <div class="ambi-telemetry-col">
+                <div class="ambi-compare-box">
+                  <div class="ambi-swatch-col">
+                    <div class="ambi-swatch" id="ambi-raw-swatch"></div>
+                    <div class="micro-label">Экран</div>
+                    <div class="mono-sm" id="ambi-raw-hex">—</div>
+                  </div>
+                  <div class="ambi-arrow">→</div>
+                  <div class="ambi-swatch-col">
+                    <div class="ambi-swatch" id="ambi-smooth-swatch"></div>
+                    <div class="micro-label">Лента 50 FPS</div>
+                    <div class="mono-sm" id="ambi-smooth-hex">—</div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label>Быстрые пресеты <span class="tip-q" data-tip="Кино — плавные переходы без чёрных полос; Игры 0ms — мгновенный отклик по краям экрана; Уют — мягкий неторопливый фон для работы">?</span></label>
+                  <div class="segmented" id="ambi-preset-seg">
+                    <button class="seg-btn active" data-preset="cinema">Кино</button>
+                    <button class="seg-btn" data-preset="gaming">Игры 0ms</button>
+                    <button class="seg-btn" data-preset="desktop">Уют</button>
+                  </div>
+                </div>
+
+                <div class="ambi-perf-row">
+                  <span class="sub-inline">Захват кадра:</span>
+                  <span class="val-badge" id="ambi-cap-ms">— мс</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="grid-2">
+              <div class="stack">
+                <div class="field">
+                  <label>Монитор <span class="tip-q" data-tip="Выберите экран, с которого DXGI будет считывать цвета. Переключается мгновенно даже во время работы Ambilight">?</span></label>
+                  <div class="inline-select-row">
+                    <select id="ambi-monitor"></select>
+                    <button class="btn-secondary btn-icon" id="btn-refresh-monitors" data-tip="Обновить список подключённых мониторов">↻</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Алгоритм захвата <span class="tip-q" data-tip="Сочный — выделяет самые яркие цвета кадра и игнорирует чёрные полосы; Края — берёт только периметр монитора; Средний — общий тон всей картинки">?</span></label>
+                  <select id="ambi-mode">
+                    <option value="vibrant">Сочный (без чёрных полос 21:9)</option>
+                    <option value="edges">Края экрана (классический Ambilight)</option>
+                    <option value="average">Средний цвет экрана</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Зона захвата экрана <span class="tip-q" data-tip="Укажите, с какой области монитора брать цвет: Края — огонь для игр (вспышки урона по краям); Верх — небо в кино; Центр — прицел/объект">?</span></label>
+                  <div class="segmented" id="ambi-zone-seg">
+                    <button class="seg-btn active" data-zone="full">Весь</button>
+                    <button class="seg-btn" data-zone="edges">Края</button>
+                    <button class="seg-btn" data-zone="top">Верх</button>
+                    <button class="seg-btn" data-zone="bottom">Низ</button>
+                    <button class="seg-btn" data-zone="center">Центр</button>
+                  </div>
+                </div>
+                <label class="toggle-row">
+                  <span>Игнорировать панель задач <span class="tip-q" data-tip="Отрезает нижние 7% экрана, чтобы тёмная или светлая панель задач Windows не искажала цвета фильма или игры">?</span></span>
+                  <label class="switch"><input type="checkbox" id="ambi-ignore-tb" checked /><span></span></label>
+                </label>
+              </div>
+
+              <div class="stack">
+                <div class="slider-row">
+                  <span>Плавность <span class="tip-q" data-tip="Сглаживает резкие смены кадров (монтаж в кино). Выше значение — мягче перетекание; ниже — моментальная реакция для шутеров">?</span></span>
+                  <input type="range" id="ambi-smooth" min="0.05" max="0.90" step="0.01" value="0.68" />
+                  <span class="val-badge" id="ambi-smooth-val">68%</span>
+                </div>
+                <div class="slider-row">
+                  <span>Насыщенность <span class="tip-q" data-tip="Усиливает сочность цветов на ленте, чтобы приглушённые кадры не выглядели блёклыми или белёсыми">?</span></span>
+                  <input type="range" id="ambi-sat" min="0.6" max="2.2" step="0.05" value="1.35" />
+                  <span class="val-badge" id="ambi-sat-val">1.35×</span>
+                </div>
+                <div class="slider-row">
+                  <span>Порог чёрного <span class="tip-q" data-tip="Пиксели темнее этого порога считаются чёрным фоном (полосы 21:9, ночные сцены) — лента не будет дёргаться и мигать в тёмных сценах фильма">?</span></span>
+                  <input type="range" id="ambi-black" min="0.0" max="0.20" step="0.01" value="0.04" />
+                  <span class="val-badge" id="ambi-black-val">4%</span>
+                </div>
+                <div class="slider-row">
+                  <span>Захват (FPS) <span class="tip-q" data-tip="Сколько раз в секунду считывается экран. 12–15 FPS дают нулевую нагрузку на ПК, при этом лента всё равно сглаживается на 50 FPS!">?</span></span>
+                  <input type="range" id="ambi-fps" min="6" max="28" step="1" value="15" />
+                  <span class="val-badge" id="ambi-fps-val">15</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 6: SMART HUB (TIMERS · LIVE · SMART PC · YANDEX ALICE) ==================== -->
+        <section class="page" id="page-timers">
+          <div class="subtab-bar" id="auto-subtabs">
+            <button class="subtab-btn active" data-sub="auto-timers">Таймеры и Помодоро</button>
+            <button class="subtab-btn" data-sub="auto-live">Живые режимы</button>
+            <button class="subtab-btn pc-feature" data-sub="auto-smart">Умный ПК</button>
+            <button class="subtab-btn pc-feature" data-sub="auto-alice">Яндекс Алиса</button>
+          </div>
+
+          <!-- Sub-tab 1: Timers, Circadian & Light Pomodoro -->
+          <div class="subtab-pane active" id="sub-auto-timers">
+            <div class="grid-2">
+              <div class="stack">
+                <div class="card">
+                  <div class="card-head compact">
+                    <div>
+                      <h2>Биоритм дня (24ч)</h2>
+                      <p class="sub">Свет автоматически следует за солнцем</p>
+                    </div>
+                    <button class="btn-secondary btn-sm" id="btn-circadian">Включить</button>
+                  </div>
+
+                  <div class="circadian-chart-wrap" id="circadian-chart"></div>
+
+                  <div class="divider"></div>
+
+                  <h3>Плавное выключение перед сном</h3>
+                  <p class="sub" id="sleep-status">Таймер сна не активен</p>
+                  <div class="chip-row" style="margin-top:8px;">
+                    <button class="chip" data-sleep="5">5 мин</button>
+                    <button class="chip" data-sleep="15">15 мин</button>
+                    <button class="chip" data-sleep="30">30 мин</button>
+                    <button class="chip" data-sleep="60">60 мин</button>
+                    <button class="chip danger hidden" id="btn-cancel-sleep">Отменить</button>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-head compact">
+                    <h3>Рассвет по будильнику</h3>
+                    <label class="switch"><input type="checkbox" id="alarm-enabled" /><span></span></label>
+                  </div>
+                  <div class="inline-controls" style="margin-top:8px;">
+                    <input type="time" id="alarm-time" value="07:30" />
+                    <select id="alarm-duration">
+                      <option value="5">5 мин</option>
+                      <option value="15" selected>15 мин</option>
+                      <option value="30">30 мин</option>
+                    </select>
+                    <button class="btn-ghost btn-sm" id="btn-preview-sunrise">Тест 20с</button>
+                    <button class="btn-ghost btn-sm hidden" id="btn-stop-sunrise">Стоп</button>
+                  </div>
+                  <div class="week-days" id="alarm-days">
+                    <button class="day-btn active" data-bit="1">Пн</button>
+                    <button class="day-btn active" data-bit="2">Вт</button>
+                    <button class="day-btn active" data-bit="4">Ср</button>
+                    <button class="day-btn active" data-bit="8">Чт</button>
+                    <button class="day-btn active" data-bit="16">Пт</button>
+                    <button class="day-btn active" data-bit="32">Сб</button>
+                    <button class="day-btn active" data-bit="64">Вс</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stack">
+                <!-- Light Pomodoro Focus Timer -->
+                <div class="card pc-feature">
+                  <div class="card-head compact">
+                    <div>
+                      <h2>Световой Помодоро <span class="tip-q" data-tip="Фокус-таймер без резких будильников: во время работы горит ровный дневной свет, за 1 мин до конца мягкий янтарь, а на отдыхе — бирюзовый океан">?</span></h2>
+                      <p class="sub" id="pomo-phase-label">Готов к сессии фокуса</p>
+                    </div>
+                    <span class="micro-badge" id="pomo-cycle-badge">Цикл 1/4</span>
+                  </div>
+                  <div class="pomo-hero">
+                    <div class="pomo-clock" id="pomo-clock">25:00</div>
+                    <div class="row-gap">
+                      <button class="btn-primary btn-sm" id="btn-pomo-start">Старт</button>
+                      <button class="btn-secondary btn-sm hidden" id="btn-pomo-pause">Пауза</button>
+                      <button class="btn-ghost btn-sm hidden" id="btn-pomo-skip">Дальше</button>
+                      <button class="btn-ghost btn-sm hidden" id="btn-pomo-stop">Стоп</button>
+                    </div>
+                  </div>
+                  <div class="pomo-inputs">
+                    <label class="field"><span>Фокус (мин)</span><input type="number" id="pomo-work" min="1" max="90" value="25" /></label>
+                    <label class="field"><span>Отдых (мин)</span><input type="number" id="pomo-break" min="1" max="30" value="5" /></label>
+                    <label class="field"><span>Циклов</span><input type="number" id="pomo-cycles" min="1" max="12" value="4" /></label>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <h2>Аппаратный таймер в чипе</h2>
+                  <p class="sub">Сработает внутри ленты даже при выключенном ПК и телефоне.</p>
+                  <div class="inline-controls" style="margin-top:10px;">
+                    <input type="time" id="hw-timer-time" value="23:30" />
+                    <select id="hw-timer-action">
+                      <option value="off">Выключить ленту</option>
+                      <option value="on">Включить ленту</option>
+                    </select>
+                  </div>
+                  <div class="week-days" id="hw-timer-days">
+                    <button class="day-btn active" data-bit="1">Пн</button>
+                    <button class="day-btn active" data-bit="2">Вт</button>
+                    <button class="day-btn active" data-bit="4">Ср</button>
+                    <button class="day-btn active" data-bit="8">Чт</button>
+                    <button class="day-btn active" data-bit="16">Пт</button>
+                    <button class="day-btn active" data-bit="32">Сб</button>
+                    <button class="day-btn active" data-bit="64">Вс</button>
+                  </div>
+                  <div class="row-gap" style="margin-top:12px;">
+                    <button class="btn-primary btn-sm" id="btn-hw-timer-save">Записать в ленту</button>
+                    <button class="btn-ghost btn-sm" id="btn-hw-timer-disable">Отключить</button>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <h3>Автономные режимы контроллера</h3>
+                  <p class="sub">Работают без ПК/телефона внутри микросхемы ELK-BLEDOM.</p>
+                  <div class="inline-select-row" style="margin-top:8px;">
+                    <select id="hw-mode-select"></select>
+                    <button class="btn-secondary btn-sm" id="btn-hw-mode-apply" style="flex-shrink:0;">Вкл</button>
+                  </div>
+                  <div class="slider-row" style="margin-top:10px;">
+                    <span>Скорость</span>
+                    <input type="range" id="hw-speed-slider" min="0" max="100" value="60" />
+                    <span class="val-badge" id="hw-speed-val">60%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 2: Live Atmospheric & Interactive Modes -->
+          <div class="subtab-pane" id="sub-auto-live">
+            <div class="grid-2">
+              <!-- Live Weather -->
+              <div class="card pc-feature">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Живая погода за окном <span class="tip-q" data-tip="Получает реальную погоду и время заката/рассвета через Open-Meteo (бесплатно, без ключей) и оживляет ленту: дождь, гроза, снег, закат или звёздная ночь">?</span></h2>
+                    <p class="sub">Реальная атмосфера вашего города в 50 FPS</p>
+                  </div>
+                  <button class="btn-primary btn-sm" id="btn-start-weather">Включить</button>
+                </div>
+
+                <div class="weather-hero" id="weather-hero">
+                  <div>
+                    <div class="weather-temp" id="weather-temp">—°</div>
+                    <div class="sub" id="weather-desc">Укажите город или оставьте пустым (авто по IP)</div>
+                  </div>
+                  <div class="weather-meta" id="weather-sun">🌅 — · 🌇 —</div>
+                </div>
+
+                <div class="inline-select-row" style="margin-top:10px;">
+                  <input type="text" id="weather-city" placeholder="Город (например: Москва, Алматы, Астана)" />
+                  <button class="btn-secondary btn-sm" id="btn-refresh-weather" style="flex-shrink:0;">↻ Погода</button>
+                </div>
+              </div>
+
+              <!-- PC Thermal & Load Glow -->
+              <div class="card pc-feature">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Пульс ПК · CPU / GPU <span class="tip-q" data-tip="Лента плавно меняет цвет от прохладного циана до тревожного алого в зависимости от температуры видеокарты NVIDIA или загрузки процессора">?</span></h2>
+                    <p class="sub" id="pcmon-gpu-name">Аппаратная телеметрия Windows</p>
+                  </div>
+                  <button class="btn-primary btn-sm" id="btn-start-pcmon">Включить</button>
+                </div>
+
+                <div class="diag-grid" style="margin-top:8px;">
+                  <div class="diag-cell">
+                    <span class="micro-label">GPU Темп</span>
+                    <strong id="pcmon-gpu-temp">— °C</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">GPU Нагр.</span>
+                    <strong id="pcmon-gpu-pct">— %</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">CPU Нагр.</span>
+                    <strong id="pcmon-cpu-pct">— %</strong>
+                  </div>
+                </div>
+
+                <div class="thermal-bar"><div class="thermal-needle" id="pcmon-needle" style="left:12%;"></div></div>
+
+                <div class="inline-controls" style="margin-top:10px;">
+                  <select id="pcmon-metric">
+                    <option value="gpu_temp">Температура GPU (°C)</option>
+                    <option value="gpu_load">Загрузка GPU (%)</option>
+                    <option value="cpu_load">Загрузка CPU (%)</option>
+                    <option value="auto">Авто (макс. GPU / CPU)</option>
+                  </select>
+                  <label class="check-row"><input type="checkbox" id="pcmon-pulse-hot" checked /> Пульс при &gt;80°C</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Reactive Keyboard & Mouse Card -->
+            <div class="card pc-feature" style="margin-top:14px;">
+              <div class="card-head compact">
+                <div>
+                  <h2>Реакция на клавиатуру и мышь <span class="tip-q" data-tip="Каждое нажатие клавиши или клик мыши даёт мягкую световую волну на ленте. Символы и текст НЕ читаются и НЕ сохраняются — только факт импульса">?</span></h2>
+                  <p class="sub">Игровая и печатная подсветка с 50 FPS физикой затухания</p>
+                </div>
+                <div class="row-gap" style="flex-shrink:0;">
+                  <button class="btn-ghost btn-sm" id="btn-reactive-reset" data-tip="Сбросить ползунки и стиль реакции на стандартные значения">↺ Сбросить</button>
+                  <button class="btn-primary btn-sm" id="btn-start-reactive">Включить</button>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top:10px;">
+                <div class="stack">
+                  <div class="field">
+                    <label>Стиль реакции</label>
+                    <div class="segmented" id="reactive-style-seg">
+                      <button class="seg-btn active" data-rstyle="neon_wave">Неон-волна</button>
+                      <button class="seg-btn" data-rstyle="cyber_pulse">Кибер-импульс</button>
+                      <button class="seg-btn" data-rstyle="gamer_hit">Ритм-геймер</button>
+                    </div>
+                  </div>
+                  <div class="row-gap">
+                    <label class="check-row"><input type="checkbox" id="reactive-kb" checked /> Клавиатура</label>
+                    <label class="check-row"><input type="checkbox" id="reactive-mouse" checked /> Мышь</label>
+                    <label class="check-row" style="margin-left:auto;">Фон <input type="color" id="reactive-base" value="#161038" /></label>
+                    <label class="check-row">Вспышка <input type="color" id="reactive-accent" value="#00e5ff" /></label>
+                  </div>
+                </div>
+                <div class="stack">
+                  <div class="slider-row">
+                    <span>Чувствительность</span>
+                    <input type="range" id="reactive-sens" min="0.3" max="2.0" step="0.05" value="1.0" />
+                    <span class="val-badge" id="reactive-sens-val">1.00×</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Шлейф свечения</span>
+                    <input type="range" id="reactive-decay" min="0.75" max="0.96" step="0.01" value="0.88" />
+                    <span class="val-badge" id="reactive-decay-val">88%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 3: Smart PC (Light Alerts, Idle Dim, Multi-App Profiles, Floating HUD) -->
+          <div class="subtab-pane pc-feature" id="sub-auto-smart">
+            <div class="grid-2">
+              <!-- Smart Light Alerts -->
+              <div class="card">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Световые уведомления <span class="tip-q" data-tip="Когда приходит новое сообщение в Telegram, Discord, Steam или WhatsApp, лента мягко мигнёт выбранным цветом и сама вернётся в прошлый режим">?</span></h2>
+                    <p class="sub">Мягкая волна без прерывания сцены или Ambilight</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="alerts-enabled" /><span></span></label>
+                </div>
+
+                <div class="alert-app-list" id="alert-app-list">
+                  <div class="alert-app-row" data-alert-app="telegram">
+                    <label class="check-row"><input type="checkbox" class="alert-chk" checked /> <strong>Telegram</strong></label>
+                    <div class="row-gap">
+                      <input type="color" class="alert-col" value="#00aaff" />
+                      <button class="btn-ghost btn-sm alert-test-btn">Тест</button>
+                    </div>
+                  </div>
+                  <div class="alert-app-row" data-alert-app="discord">
+                    <label class="check-row"><input type="checkbox" class="alert-chk" checked /> <strong>Discord</strong></label>
+                    <div class="row-gap">
+                      <input type="color" class="alert-col" value="#7c5cff" />
+                      <button class="btn-ghost btn-sm alert-test-btn">Тест</button>
+                    </div>
+                  </div>
+                  <div class="alert-app-row" data-alert-app="steam">
+                    <label class="check-row"><input type="checkbox" class="alert-chk" /> <strong>Steam</strong></label>
+                    <div class="row-gap">
+                      <input type="color" class="alert-col" value="#00e5ff" />
+                      <button class="btn-ghost btn-sm alert-test-btn">Тест</button>
+                    </div>
+                  </div>
+                  <div class="alert-app-row" data-alert-app="whatsapp">
+                    <label class="check-row"><input type="checkbox" class="alert-chk" /> <strong>WhatsApp</strong></label>
+                    <div class="row-gap">
+                      <input type="color" class="alert-col" value="#00e676" />
+                      <button class="btn-ghost btn-sm alert-test-btn">Тест</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Idle Dim + Floating Quick HUD -->
+              <div class="stack">
+                <div class="card">
+                  <div class="card-head compact">
+                    <div>
+                      <h2>Режим «Отошёл от ПК» <span class="tip-q" data-tip="Если мышь и клавиатура не трогались выбранное время (и не идёт полноэкранное кино/игра), лента плавно приглушается до ночника и мгновенно возвращается при движении мыши">?</span></h2>
+                      <p class="sub" id="idle-status-label">Автоматическое приглушение в простое</p>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="idle-enabled" /><span></span></label>
+                  </div>
+                  <div class="inline-controls" style="margin-top:10px;">
+                    <select id="idle-minutes">
+                      <option value="3">Через 3 мин</option>
+                      <option value="5">Через 5 мин</option>
+                      <option value="10" selected>Через 10 мин</option>
+                      <option value="15">Через 15 мин</option>
+                      <option value="30">Через 30 мин</option>
+                    </select>
+                    <select id="idle-dim-level">
+                      <option value="15" selected>Приглушить до 15%</option>
+                      <option value="5">Ночник 5%</option>
+                      <option value="0">Выключить ленту</option>
+                    </select>
+                  </div>
+                  <label class="check-row" style="margin-top:10px;">
+                    <input type="checkbox" id="idle-skip-fs" checked /> Не приглушать во время полноэкранных фильмов и игр
+                  </label>
+                </div>
+
+                <div class="card pc-native-only">
+                  <div class="card-head compact">
+                    <div>
+                      <h3>Плавающий мини-пульт (HUD)</h3>
+                      <p class="sub">Поверх всех окон и игр по клавише <kbd>Ctrl+Alt+Space</kbd></p>
+                    </div>
+                    <button class="btn-primary btn-sm" id="btn-toggle-overlay">Открыть пульт</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Multi-App Profiles -->
+            <div class="card" style="margin-top:14px;">
+              <div class="card-head compact">
+                <div>
+                  <h2>Мульти-профили под приложения <span class="tip-q" data-tip="leeeed сам меняет режим подсветки в зависимости от активного окна (игры → Ambilight, музыка → Цветомузыка, редактор → Фокус) и возвращает всё обратно при выходе">?</span></h2>
+                  <p class="sub">Автопереключение режимов и сцен по активному .exe</p>
+                </div>
+                <div class="row-gap">
+                  <button class="btn-ghost btn-sm" id="btn-add-profile">+ Правило</button>
+                  <label class="switch"><input type="checkbox" id="profiles-enabled" /><span></span></label>
+                </div>
+              </div>
+              <div class="profiles-list" id="profiles-list"></div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 4: Yandex Alice Smart Home & MQTT WQTT Hub -->
+          <div class="subtab-pane pc-feature" id="sub-auto-alice">
+            <!-- Alice Hero & Quick Command Tester -->
+            <div class="card alice-hero-card">
+              <div class="card-head compact">
+                <div>
+                  <div class="row-gap">
+                    <h2>Яндекс Алиса × leeeed</h2>
+                    <span class="micro-badge ok">Умный дом API</span>
+                    <span class="micro-badge" id="alice-mqtt-badge">MQTT откл.</span>
+                  </div>
+                  <p class="sub">Bluetooth к Яндекс Лайт не нужен — команды идут по Wi-Fi через облако Яндекса прямо в leeeed на ПК.</p>
+                </div>
+              </div>
+              <div class="alice-demo-row">
+                <span class="micro-label" style="margin-right:4px;">Тест команд:</span>
+                <button class="chip" data-alice-test="color" data-alice-val="ff0838">🔴 Красный</button>
+                <button class="chip" data-alice-test="scene" data-alice-val="rouge_room">🍷 Красная комната</button>
+                <button class="chip" data-alice-test="ambilight" data-alice-val="">🎬 Режим кино</button>
+                <button class="chip" data-alice-test="audio" data-alice-val="">🎵 Цветомузыка</button>
+                <button class="chip" data-alice-test="brightness" data-alice-val="30">💡 Яркость 30%</button>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:14px;">
+              <!-- Method 1: Free Private Yandex Smart Home Skill + Webhooks -->
+              <div class="card">
+                <div class="card-head compact">
+                  <div>
+                    <h3>1. Приватный навык Яндекс + Вебхуки <span class="tip-q" data-tip="Полностью бесплатный способ: создаёте личный навык «Умный дом» в dialogs.yandex.ru (модерация не нужна), пробрасываете порт 18477 через бесплатный HTTPS-туннель (CloudPub / Tuna / Cloudflare) — и лента появляется в «Доме с Алисой»!">?</span></h3>
+                    <p class="sub">Бесплатно · Полный RGB, яркость, сцены и режимы</p>
+                  </div>
+                  <span class="micro-badge ok">Бесплатно</span>
+                </div>
+
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Имя для Алисы</label>
+                    <input type="text" id="alice-dev-name" value="Подсветка" placeholder="Подсветка" />
+                  </div>
+                  <div class="field">
+                    <label>Комната</label>
+                    <input type="text" id="alice-room-name" value="Комната" placeholder="Комната" />
+                  </div>
+                </div>
+
+                <div class="field" style="margin-top:8px;">
+                  <label>Внешний HTTPS-адрес туннеля <span class="tip-q" data-tip="Вставьте ваш HTTPS-адрес из бесплатного туннеля до порта 18477 (например https://xxx.tuna.am или CloudPub / Cloudflare) — адреса ниже подставятся автоматически">?</span></label>
+                  <input type="text" id="alice-public-url" placeholder="https://my-leeeed.tuna.am (туннель → порт 18477)" />
+                </div>
+
+                <label class="toggle-row" style="margin-top:8px;">
+                  <span>Виртуальные кнопки (Кино, Музыка, Красная комната, Погода)</span>
+                  <label class="switch"><input type="checkbox" id="alice-switches" checked /><span></span></label>
+                </label>
+
+                <div class="row-gap" style="margin-top:10px;">
+                  <button class="btn-primary btn-sm" id="btn-alice-save">Сохранить</button>
+                  <button class="btn-ghost btn-sm" id="btn-alice-regen-token">↻ Новый токен</button>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="alice-copy-list" id="alice-yandex-urls"></div>
+
+                <details class="alice-details">
+                  <summary>Простые вебхуки (для «Домовёнка Кузи» / ярлыков)</summary>
+                  <div class="alice-copy-list" id="alice-webhook-urls" style="margin-top:8px;"></div>
+                </details>
+              </div>
+
+              <!-- Method 2: Built-in MQTT Client (WQTT.RU — Zero Tunnels!) -->
+              <div class="card">
+                <div class="card-head compact">
+                  <div>
+                    <h3>2. Встроенный MQTT (WQTT.RU) <span class="tip-q" data-tip="Самый простой способ для РФ без туннелей и консоли Яндекса: зарегистрируйтесь на wqtt.ru, впишите сюда хост/порт/логин/пароль — и выберите WQTT.RU в приложении «Дом с Алисой»!">?</span></h3>
+                    <p class="sub">Без туннелей и проброса портов · Работает сразу</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="alice-mqtt-enabled" /><span></span></label>
+                </div>
+
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Сервер (Host)</label>
+                    <input type="text" id="mqtt-host" placeholder="m1.wqtt.ru" />
+                  </div>
+                  <div class="field">
+                    <label>Порт</label>
+                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Логин</label>
+                    <input type="text" id="mqtt-user" placeholder="u_xxxxx" />
+                  </div>
+                  <div class="field">
+                    <label>Пароль</label>
+                    <input type="password" id="mqtt-pass" placeholder="••••••••" />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Префикс топиков</label>
+                    <input type="text" id="mqtt-prefix" value="leeeed" placeholder="leeeed" />
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <label class="check-row" style="padding:8px 2px;"><input type="checkbox" id="mqtt-tls" /> Использовать TLS/SSL</label>
+                  </div>
+                </div>
+
+                <div class="row-gap" style="margin-top:10px;">
+                  <button class="btn-primary btn-sm" id="btn-mqtt-save">Сохранить и подключить</button>
+                </div>
+                <div class="error-banner hidden" id="mqtt-error-banner"></div>
+
+                <div class="divider"></div>
+                <div class="micro-label" style="margin-bottom:6px;">Топики для настройки ленты в WQTT.RU:</div>
+                <div class="alice-copy-list" id="alice-mqtt-topics"></div>
+              </div>
+            </div>
+
+            <!-- Live Alice Command Log -->
+            <div class="card" style="margin-top:14px;">
+              <div class="card-head compact">
+                <h3>Журнал команд Алисы</h3>
+                <span class="sub">Последние голосовые, MQTT и Webhook события</span>
+              </div>
+              <div class="ble-log-box" id="alice-log-list">
+                <div class="ble-log-empty">Пока не было команд от Алисы — нажмите кнопку теста выше!</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 7: DEVICE & SETTINGS (SUB-TABBED HUB) ==================== -->
+        <section class="page" id="page-device">
+          <!-- Clean Sub-tab Switcher -->
+          <div class="subtab-bar" id="device-subtabs">
+            <button class="subtab-btn active" data-sub="conn">Подключение</button>
+            <button class="subtab-btn" data-sub="cal">Калибровка цвета</button>
+            <button class="subtab-btn" data-sub="sys">ПК, Wi-Fi и клавиши</button>
+          </div>
+
+          <!-- Sub-tab 1: Connection -->
+          <div class="subtab-pane active" id="sub-conn">
+            <!-- Android-only: Direct BLE <-> Wi-Fi Remote PC -->
+            <div class="card android-only" id="android-wifi-card" style="margin-bottom:14px;">
+              <div class="card-head compact">
+                <div>
+                  <h2>Связь: Bluetooth ↔ Wi-Fi ПК</h2>
+                  <p class="sub">Подключитесь к ПК по Wi-Fi, чтобы управлять Ambilight и музыкой ПК с телефона.</p>
+                </div>
+                <span class="val-badge" id="android-conn-mode-badge">Bluetooth</span>
+              </div>
+              <div class="row-gap" style="margin-bottom:10px;">
+                <button class="btn-primary btn-sm" id="btn-mode-ble">Прямой Bluetooth</button>
+                <button class="btn-secondary btn-sm" id="btn-discover-pc">Найти ПК в Wi-Fi</button>
+              </div>
+              <div class="inline-select-row">
+                <input type="text" id="wifi-pc-url" placeholder="http://192.168.1.100:18477" />
+                <button class="btn-secondary btn-sm" id="btn-connect-pc-wifi" style="flex-shrink:0;">К ПК</button>
+              </div>
+              <div class="device-list" id="pc-servers-list"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-head compact">
+                  <h2>Bluetooth LE лента</h2>
+                  <button class="btn-primary btn-sm" id="btn-scan">Поиск лент</button>
+                </div>
+
+                <div class="conn-hero" id="conn-box">
+                  <div style="min-width:0;flex:1;">
+                    <div class="conn-name" id="conn-name">Нет подключения</div>
+                    <div class="conn-meta" id="conn-meta">Нажмите «Поиск лент»</div>
+                  </div>
+                  <div class="rssi-bars" id="rssi-bars" title="Уровень сигнала BLE">
+                    <span></span><span></span><span></span><span></span>
+                  </div>
+                  <div class="row-gap" style="flex-shrink:0;">
+                    <button class="btn-secondary btn-sm" id="btn-quick-connect">Подключить</button>
+                    <button class="btn-ghost btn-sm hidden" id="btn-disconnect">Отключить</button>
+                    <button class="btn-ghost btn-sm pc-feature" id="btn-reset-bt" data-tip="Мягкий перезапуск Bluetooth-адаптера Windows (ВЫКЛ → ВКЛ на 2 сек). Помогает, если завис GATT-стек Realtek и лента не подключается">Сбросить BT</button>
+                  </div>
+                </div>
+
+                <!-- Live BLE Diagnostics Telemetry -->
+                <div class="diag-grid">
+                  <div class="diag-cell">
+                    <span class="micro-label">Поток BLE</span>
+                    <strong id="diag-fps">0 FPS</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">Задержка</span>
+                    <strong id="diag-ms">— мс</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">Пакетов</span>
+                    <strong id="ble-stats">0</strong>
+                  </div>
+                </div>
+
+                <div class="field pc-feature" style="margin-top:12px;">
+                  <label>Частота обновления ленты (макс. FPS) <span class="tip-q" data-tip="Сколько раз в секунду лента получает новые оттенки. 50 FPS — золотой стандарт шёлковых градиентов без рывков">?</span></label>
+                  <div class="segmented" id="ble-fps-seg">
+                    <button class="seg-btn" data-fps="30">30 FPS</button>
+                    <button class="seg-btn" data-fps="45">45 FPS</button>
+                    <button class="seg-btn active" data-fps="50">50 FPS</button>
+                    <button class="seg-btn" data-fps="60">60 FPS</button>
+                  </div>
+                </div>
+
+                <div class="error-banner hidden" id="ble-error-banner"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head compact">
+                  <h3>Найденные устройства</h3>
+                  <label class="check-row"><input type="checkbox" id="chk-show-all-ble" /> Все BLE</label>
+                </div>
+                <div class="device-list" id="device-list">
+                  <p class="sub" style="padding:8px 2px;">Нажмите «Поиск лент», чтобы найти устройства поблизости.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live BLE Diagnostics Event Log -->
+            <div class="card ble-log-card" style="margin-top:14px;">
+              <div class="card-head compact">
+                <div>
+                  <h3>Журнал подключений BLE <span class="tip-q" data-tip="Живая диагностика всех этапов связи: поиск, RSSI, время GATT-подключения, переподключения Watchdog и адаптивный FPS. На ПК также сохраняется в leeeed.log">?</span></h3>
+                  <p class="sub" id="ble-log-path-label">События текущей сессии</p>
+                </div>
+                <div class="row-gap">
+                  <button class="btn-ghost btn-sm pc-native-only" id="btn-open-log-folder">Папка логов</button>
+                  <button class="btn-ghost btn-sm" id="btn-clear-ble-log">Очистить</button>
+                </div>
+              </div>
+              <div class="ble-log-box" id="ble-log-list">
+                <div class="ble-log-empty">Ожидание событий Bluetooth...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 2: Color Calibration -->
+          <div class="subtab-pane" id="sub-cal">
+            <div class="card">
+              <div class="card-head compact">
+                <div>
+                  <h2>Калибровка ленты и Soft-Toe гамма</h2>
+                  <p class="sub">Настройка точности белого и плавности тёмных градиентов</p>
+                </div>
+                <button class="btn-ghost btn-sm" id="btn-cal-reset" data-tip="Сбросить гамму, Soft-Toe, баланс RGB и порядок каналов на стандартные значения">↺ Сбросить</button>
+              </div>
+
+              <div class="cal-test-row">
+                <button class="cal-test-btn" data-caltest="red" style="--c:#ff1a2c;">Тест R</button>
+                <button class="cal-test-btn" data-caltest="green" style="--c:#00d957;">Тест G</button>
+                <button class="cal-test-btn" data-caltest="blue" style="--c:#1a66ff;">Тест B</button>
+                <button class="cal-test-btn light" data-caltest="white" style="--c:#eef3ff;">Белый</button>
+              </div>
+
+              <div class="grid-2" style="margin-top:14px;">
+                <div class="stack">
+                  <div class="slider-row">
+                    <span>Гамма <span class="tip-q" data-tip="Нелинейная коррекция яркости под восприятие человеческого глаза. Оптимально 1.65–1.85 для сочных полутонов">?</span></span>
+                    <input type="range" id="cal-gamma" min="1.0" max="2.6" step="0.05" value="1.75" />
+                    <span class="val-badge" id="cal-gamma-val">1.75</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Мягкий низ <span class="tip-q" data-tip="Soft-Toe кривая: увеличивает количество плавных градаций в тёмных оттенках (1–15%), полностью убирая резкие ступеньки при затухании">?</span></span>
+                    <input type="range" id="cal-toe" min="0.0" max="0.15" step="0.005" value="0.055" />
+                    <span class="val-badge" id="cal-toe-val">0.055</span>
+                  </div>
+                  <div class="field">
+                    <label>Программный порядок каналов <span class="tip-q" data-tip="Если при тесте Красного горит Зелёный или Синий — выберите правильный порядок здесь без перепрошивки контроллера">?</span></label>
+                    <select id="cal-order">
+                      <option value="RGB">RGB (стандарт)</option>
+                      <option value="RBG">RBG</option>
+                      <option value="GRB">GRB</option>
+                      <option value="GBR">GBR</option>
+                      <option value="BRG">BRG</option>
+                      <option value="BGR">BGR</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="stack">
+                  <div class="slider-row">
+                    <span>Баланс R</span>
+                    <input type="range" id="cal-r" min="0.2" max="1.3" step="0.05" value="1.0" />
+                    <span class="val-badge" id="cal-r-val">1.00</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Баланс G</span>
+                    <input type="range" id="cal-g" min="0.2" max="1.3" step="0.05" value="1.0" />
+                    <span class="val-badge" id="cal-g-val">1.00</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Баланс B</span>
+                    <input type="range" id="cal-b" min="0.2" max="1.3" step="0.05" value="1.0" />
+                    <span class="val-badge" id="cal-b-val">1.00</span>
+                  </div>
+                  <div class="field">
+                    <label>Аппаратные пины контроллера</label>
+                    <div class="inline-select-row">
+                      <select id="hw-pin-seq">
+                        <option value="RGB">RGB</option>
+                        <option value="RBG">RBG</option>
+                        <option value="GRB">GRB</option>
+                        <option value="GBR">GBR</option>
+                        <option value="BRG">BRG</option>
+                        <option value="BGR">BGR</option>
+                      </select>
+                      <button class="btn-secondary btn-sm" id="btn-send-pin" style="flex-shrink:0;">Записать</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 3: PC Settings, Wi-Fi QR & Hotkeys -->
+          <div class="subtab-pane" id="sub-sys">
+            <div class="grid-2">
+              <div class="card">
+                <h2>Поведение приложения</h2>
+                <div class="toggle-list">
+                  <label class="toggle-row">
+                    <span>Автоподключение к ленте</span>
+                    <label class="switch"><input type="checkbox" id="set-autoconnect" checked /><span></span></label>
+                  </label>
+                  <label class="toggle-row">
+                    <span>Автопереподключение (Watchdog) <span class="tip-q" data-tip="При обрыве или занятости ленты телефоном leeeed переходит в тихое фоновое ожидание и мгновенно подхватывает ленту, как только она освободится">?</span></span>
+                    <label class="switch"><input type="checkbox" id="set-autoreconnect" checked /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-feature">
+                    <span>Авто-сброс Bluetooth при зависании <span class="tip-q" data-tip="Если Windows/Realtek дважды подряд завис на GATT-подключении к видимой ленте, leeeed сам перезапустит BT-адаптер на 2 сек (на 2 сек прервёт звук BT-колонок)">?</span></span>
+                    <label class="switch"><input type="checkbox" id="set-autobtrst" /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-native-only">
+                    <span>Автозапуск с Windows</span>
+                    <label class="switch"><input type="checkbox" id="set-autostart" /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-native-only">
+                    <span>Сворачивать в трей при закрытии</span>
+                    <label class="switch"><input type="checkbox" id="set-tray" checked /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-native-only">
+                    <span>Выключать ленту при блокировке ПК</span>
+                    <label class="switch"><input type="checkbox" id="set-autolock" /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-native-only">
+                    <span>Wi-Fi пульт для телефона</span>
+                    <label class="switch"><input type="checkbox" id="set-wifi-remote" checked /><span></span></label>
+                  </label>
+                  <label class="toggle-row pc-native-only">
+                    <span>Глобальные горячие клавиши</span>
+                    <label class="switch"><input type="checkbox" id="set-hotkeys" checked /><span></span></label>
+                  </label>
+                </div>
+
+                <!-- Android Clean Exit -->
+                <div class="android-only" style="margin-top:16px;">
+                  <button class="btn-ghost btn-sm" id="btn-android-exit" style="width:100%;color:#ff7b89;border-color:rgba(255,71,87,0.35);">
+                    Остановить фон и закрыть leeeed
+                  </button>
+                </div>
+              </div>
+
+              <div class="stack pc-native-only">
+                <!-- Wi-Fi Remote with Instant QR Code -->
+                <div class="card">
+                  <div class="card-head compact">
+                    <h3>Wi-Fi пульт с телефона</h3>
+                    <button class="btn-ghost btn-xs" id="btn-copy-wifi-url">Копировать</button>
+                  </div>
+                  <div class="wifi-qr-row">
+                    <div class="qr-box" id="wifi-qr-box" title="Отсканируйте камерой телефона"></div>
+                    <div class="stack" style="gap:6px;flex:1;">
+                      <div class="wifi-url-val" id="pc-wifi-url-text">http://...</div>
+                      <p class="sub">Отсканируйте QR-код телефоном в той же Wi-Fi сети — откроется полный пульт с Ambilight и музыкой ПК.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Pinned Global Hotkeys -->
+                <div class="card">
+                  <h3>Горячие клавиши Windows</h3>
+                  <div class="hotkeys-legend">
+                    <span><kbd>Ctrl+Alt+L</kbd> Питание</span>
+                    <span><kbd>Ctrl+Alt+A</kbd> Экран</span>
+                    <span><kbd>Ctrl+Alt+M</kbd> Музыка</span>
+                  </div>
+                  <div class="hotkey-slots" id="hotkey-slots"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- ==================== PERSISTENT NOW-PLAYING STUDIO DOCK ==================== -->
+      <footer class="now-dock" id="now-dock">
+        <div class="dock-left">
+          <div class="dock-orb" id="dock-orb"></div>
+          <div class="dock-info">
+            <div class="dock-title" id="active-mode-title">Статический цвет</div>
+            <div class="dock-sub" id="active-mode-sub">#FF1E42 · 100%</div>
+          </div>
+        </div>
+
+        <div class="dock-controls">
+          <div class="dock-slider">
+            <svg class="ic-xs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <input type="range" id="brightness-slider" min="1" max="100" value="100" title="Яркость ленты" />
+            <span class="dock-val" id="brightness-val">100%</span>
+          </div>
+
+          <div class="dock-slider hidden" id="dock-speed-wrap">
+            <svg class="ic-xs" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <input type="range" id="scene-speed-slider" min="0.2" max="3.0" step="0.05" value="1.0" title="Скорость сцены" />
+            <span class="dock-val" id="scene-speed-val">1.0×</span>
+          </div>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="tip-popover" id="tip-popover" role="tooltip"></div>
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

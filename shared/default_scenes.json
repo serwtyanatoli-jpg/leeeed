@@ -1,0 +1,416 @@
+[
+  {
+    "id": "rouge_room",
+    "name": "Красная комната (Rouge)",
+    "category": "Романтика",
+    "description": "Глубокий чувственный рубин, тёмное бордо и тёплый алый бархат — идеальный свет для интимной атмосферы",
+    "type": "timeline",
+    "speed": 0.75,
+    "steps": [
+      { "color": "#8f0018", "duration": 4.2, "transition": "flow" },
+      { "color": "#d4002a", "duration": 3.8, "transition": "flow" },
+      { "color": "#5c001a", "duration": 4.0, "transition": "flow" },
+      { "color": "#b80d3a", "duration": 3.6, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "passion_night",
+    "name": "Ночь страсти",
+    "category": "Романтика",
+    "description": "Томные медленные волны граната, кармина и глубокой розы для вечера вдвоём",
+    "type": "generator",
+    "engine": "lava",
+    "speed": 0.65,
+    "intensity": 0.75,
+    "palette": ["#780018", "#d9043d", "#ff2a6d", "#4a0022"]
+  },
+  {
+    "id": "candle_date",
+    "name": "Свидание при свечах",
+    "category": "Романтика",
+    "description": "Деликатное мерцание живой свечи в тёплых винно-янтарных тонах",
+    "type": "generator",
+    "engine": "candle",
+    "speed": 0.85,
+    "intensity": 0.45,
+    "palette": ["#ff5a1f", "#ff9e3d"]
+  },
+  {
+    "id": "velvet_silk",
+    "name": "Бархатный шёлк",
+    "category": "Романтика",
+    "description": "Нежное перетекание пурпура, спелой сливы и тёплой розы без резких вспышек",
+    "type": "timeline",
+    "speed": 0.75,
+    "steps": [
+      { "color": "#a80d4e", "duration": 4.0, "transition": "flow" },
+      { "color": "#580c5c", "duration": 3.8, "transition": "flow" },
+      { "color": "#e02f6b", "duration": 4.0, "transition": "flow" },
+      { "color": "#750d37", "duration": 3.8, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "after_midnight",
+    "name": "После полуночи",
+    "category": "Романтика",
+    "description": "Приглушённый соблазнительный индиго и мягкая маджента для поздней ночи",
+    "type": "timeline",
+    "speed": 0.7,
+    "steps": [
+      { "color": "#26084d", "duration": 4.4, "transition": "flow" },
+      { "color": "#7a0948", "duration": 4.2, "transition": "flow" },
+      { "color": "#1a0d54", "duration": 4.4, "transition": "flow" },
+      { "color": "#b01256", "duration": 3.8, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "blush_sunset",
+    "name": "Розовый закат",
+    "category": "Романтика",
+    "description": "Тёплый персик, пыльная роза и нежный коралл — мягкий романтичный фон",
+    "type": "timeline",
+    "speed": 0.8,
+    "steps": [
+      { "color": "#ff6b6b", "duration": 3.8, "transition": "flow" },
+      { "color": "#ff9e7d", "duration": 3.8, "transition": "flow" },
+      { "color": "#e84a7f", "duration": 3.8, "transition": "flow" },
+      { "color": "#ff85a2", "duration": 3.6, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "sunny_day",
+    "name": "Солнечный день",
+    "category": "Быт и День",
+    "description": "Чистый естественный дневной свет с мягким дыханием летнего солнца",
+    "type": "timeline",
+    "speed": 0.6,
+    "steps": [
+      { "color": "#fff4e0", "duration": 6.0, "transition": "flow" },
+      { "color": "#eef6ff", "duration": 6.0, "transition": "flow" },
+      { "color": "#fff0d1", "duration": 6.0, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "morning_coffee",
+    "name": "Утренний кофе",
+    "category": "Быт и День",
+    "description": "Бодрящий тёплый рассвет, карамель и мягкий кремовый свет для лёгкого утра",
+    "type": "timeline",
+    "speed": 0.75,
+    "steps": [
+      { "color": "#ff9843", "duration": 4.5, "transition": "flow" },
+      { "color": "#ffd28a", "duration": 4.8, "transition": "flow" },
+      { "color": "#ffe8c2", "duration": 4.5, "transition": "flow" },
+      { "color": "#ffb25e", "duration": 4.2, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "deep_focus",
+    "name": "Глубокий фокус",
+    "category": "Быт и День",
+    "description": "Свежий студийный нейтральный свет для работы за ПК и учёбы без усталости глаз",
+    "type": "timeline",
+    "speed": 0.55,
+    "steps": [
+      { "color": "#dceeff", "duration": 6.5, "transition": "flow" },
+      { "color": "#f4f8ff", "duration": 6.5, "transition": "flow" },
+      { "color": "#cfe6ff", "duration": 6.0, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "reading_warm",
+    "name": "Чтение книги",
+    "category": "Быт и День",
+    "description": "Комфортный тёплый свет 2900K — мягкий, ровный и приятный для глаз",
+    "type": "timeline",
+    "speed": 0.5,
+    "steps": [
+      { "color": "#ffc178", "duration": 7.0, "transition": "flow" },
+      { "color": "#ffd093", "duration": 7.0, "transition": "flow" },
+      { "color": "#ffb663", "duration": 6.5, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "evening_cozy",
+    "name": "Вечерний уют",
+    "category": "Быт и День",
+    "description": "Расслабляющий ламповый свет корицы и мёда после рабочего дня",
+    "type": "timeline",
+    "speed": 0.7,
+    "steps": [
+      { "color": "#ff852e", "duration": 4.6, "transition": "flow" },
+      { "color": "#ffad4f", "duration": 4.6, "transition": "flow" },
+      { "color": "#e66220", "duration": 4.2, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "sleep_prep",
+    "name": "Подготовка ко сну",
+    "category": "Быт и День",
+    "description": "Медленное медово-янтарное дыхание без синего спектра — помогает уснуть",
+    "type": "generator",
+    "engine": "breathe",
+    "speed": 0.75,
+    "intensity": 0.75,
+    "palette": ["#d95614", "#b83d0b"]
+  },
+  {
+    "id": "cinema_bias",
+    "name": "Кинозал (Фон)",
+    "category": "Быт и День",
+    "description": "Спокойная глубокая подсветка за экраном, повышающая контраст при просмотре кино",
+    "type": "timeline",
+    "speed": 0.55,
+    "steps": [
+      { "color": "#1a2847", "duration": 6.0, "transition": "flow" },
+      { "color": "#263659", "duration": 6.0, "transition": "flow" },
+      { "color": "#1c233d", "duration": 6.0, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "deep_space",
+    "name": "Туманность Космоса",
+    "category": "Необычные",
+    "description": "Загадочные переливы туманности Ориона: ультрафиолет, звёздный индиго и холодный циан",
+    "type": "generator",
+    "engine": "aurora",
+    "speed": 0.85,
+    "intensity": 0.85,
+    "palette": ["#18084d", "#5f0fff", "#00b7ff", "#9b11ff"]
+  },
+  {
+    "id": "bioluminescence",
+    "name": "Биолюминесценция",
+    "category": "Необычные",
+    "description": "Светящийся ночной планктон: вспышки неонового циана и бирюзы из глубокой бездны",
+    "type": "generator",
+    "engine": "sparkle",
+    "speed": 0.95,
+    "intensity": 0.82,
+    "palette": ["#021438", "#043866", "#00ffd5"]
+  },
+  {
+    "id": "liquid_plasma",
+    "name": "Жидкая плазма",
+    "category": "Необычные",
+    "description": "Гипнотический энергетический поток фуксии, электрического фиолета и горячего янтаря",
+    "type": "generator",
+    "engine": "lava",
+    "speed": 1.05,
+    "intensity": 0.9,
+    "palette": ["#ff007f", "#6e00ff", "#00e1ff", "#ff6200"]
+  },
+  {
+    "id": "heartbeat_pulse",
+    "name": "Пульс сердца",
+    "category": "Необычные",
+    "description": "Реалистичный двойной сердечный ритм (тук-тук… пауза) в глубоком алом свете",
+    "type": "generator",
+    "engine": "heartbeat",
+    "speed": 1.0,
+    "intensity": 0.9,
+    "palette": ["#2b000b", "#ff0838"]
+  },
+  {
+    "id": "neon_rain",
+    "name": "Неоновый дождь",
+    "category": "Необычные",
+    "description": "Ночной киберпанк-мегаполис под дождём: глубокий сапфир с редкими бликами фуксии",
+    "type": "generator",
+    "engine": "sparkle",
+    "speed": 1.05,
+    "intensity": 0.8,
+    "palette": ["#091342", "#172078", "#ff0088"]
+  },
+  {
+    "id": "enchanted_fireflies",
+    "name": "Светлячки в лесу",
+    "category": "Необычные",
+    "description": "Мистический ночной изумрудный лес с мягкими золотистыми огоньками светлячков",
+    "type": "generator",
+    "engine": "sparkle",
+    "speed": 0.85,
+    "intensity": 0.78,
+    "palette": ["#05331d", "#0b6e3c", "#ffe066"]
+  },
+  {
+    "id": "storm",
+    "name": "Гроза за окном",
+    "category": "Необычные",
+    "description": "Тёмное грозовое небо со случайными реалистичными двойными вспышками молний",
+    "type": "generator",
+    "engine": "storm",
+    "speed": 1.0,
+    "intensity": 0.85,
+    "palette": ["#071238", "#162d70", "#d6ecff"]
+  },
+  {
+    "id": "aurora",
+    "name": "Северное сияние",
+    "category": "Атмосфера",
+    "description": "Медленные полярные волны: изумруд, ледяная бирюза, индиго и ультрафиолет",
+    "type": "generator",
+    "engine": "aurora",
+    "speed": 1.0,
+    "intensity": 0.85,
+    "palette": ["#00ff9d", "#00ccff", "#3a42ff", "#9f00ff"]
+  },
+  {
+    "id": "lava_lamp",
+    "name": "Лава-лампа",
+    "category": "Атмосфера",
+    "description": "Гипнотическое жидкое переливание тёплой магмы, малины и янтаря",
+    "type": "generator",
+    "engine": "lava",
+    "speed": 0.9,
+    "intensity": 0.8,
+    "palette": ["#ff1e42", "#ff6a00", "#ff008c", "#7200ff"]
+  },
+  {
+    "id": "ocean_breeze",
+    "name": "Океанские волны",
+    "category": "Атмосфера",
+    "description": "Глубокий прибой тропической бирюзы и ночного сапфира",
+    "type": "generator",
+    "engine": "ocean",
+    "speed": 0.9,
+    "intensity": 0.85,
+    "palette": ["#001f66", "#0066cc", "#00c8ff", "#2bf2d4"]
+  },
+  {
+    "id": "fireplace",
+    "name": "Уютный камин",
+    "category": "Атмосфера",
+    "description": "Живое органическое дрожание тёплого пламени и тлеющих углей",
+    "type": "generator",
+    "engine": "fire",
+    "speed": 1.0,
+    "intensity": 0.75,
+    "palette": ["#ff2800", "#ff6200", "#ffb020"]
+  },
+  {
+    "id": "sunset_ocean",
+    "name": "Закат у моря",
+    "category": "Атмосфера",
+    "description": "Шёлковый переход от тёплого кораллового к закатному пурпуру",
+    "type": "timeline",
+    "speed": 1.0,
+    "steps": [
+      { "color": "#ff5226", "duration": 3.4, "transition": "flow" },
+      { "color": "#ff1e62", "duration": 3.0, "transition": "flow" },
+      { "color": "#6a11cb", "duration": 3.4, "transition": "flow" },
+      { "color": "#1a2a80", "duration": 3.2, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "relax_breathe",
+    "name": "Дыхание (Антистресс)",
+    "category": "Атмосфера",
+    "description": "Спокойный ритм дыхания 4–4 секунды в глубоком фиолетово-синем цвете",
+    "type": "generator",
+    "engine": "breathe",
+    "speed": 1.0,
+    "intensity": 0.85,
+    "palette": ["#4d2dff", "#00aaff"]
+  },
+  {
+    "id": "rainbow_silk",
+    "name": "Шёлковая радуга",
+    "category": "Атмосфера",
+    "description": "Непрерывный 360° цветовой спектр на 50 FPS без ступенек",
+    "type": "generator",
+    "engine": "rainbow",
+    "speed": 0.8,
+    "intensity": 1.0,
+    "palette": ["#ff0000", "#00ff00", "#0000ff"]
+  },
+  {
+    "id": "new_year_gradient",
+    "name": "Новогодний градиент",
+    "category": "Праздник",
+    "description": "Шёлковое перетекание алого, индиго и морозного синего без остановок",
+    "type": "timeline",
+    "speed": 1.0,
+    "steps": [
+      { "color": "#ff0026", "duration": 2.8, "transition": "flow" },
+      { "color": "#8c00ff", "duration": 1.8, "transition": "flow" },
+      { "color": "#0044ff", "duration": 2.8, "transition": "flow" },
+      { "color": "#00c3ff", "duration": 1.6, "transition": "flow" },
+      { "color": "#6f00ff", "duration": 1.6, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "new_year_red_blue",
+    "name": "Новогодняя: Красный ↔ Синий",
+    "category": "Праздник",
+    "description": "Чистая праздничная смена красного и глубокого синего с мягким переходом",
+    "type": "timeline",
+    "speed": 1.0,
+    "steps": [
+      { "color": "#ff0a20", "duration": 1.8, "transition": "step" },
+      { "color": "#ff0a20", "duration": 0.9, "transition": "smooth" },
+      { "color": "#0048ff", "duration": 1.8, "transition": "step" },
+      { "color": "#0048ff", "duration": 0.9, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "new_year_dawn",
+    "name": "Новогодний рассвет",
+    "category": "Праздник",
+    "description": "Морозная синяя ночь незаметно перетекает в пурпур и тёплое золотое утро",
+    "type": "timeline",
+    "speed": 1.0,
+    "steps": [
+      { "color": "#071854", "duration": 3.5, "transition": "flow" },
+      { "color": "#2f1b88", "duration": 3.0, "transition": "flow" },
+      { "color": "#9c1e6e", "duration": 3.0, "transition": "flow" },
+      { "color": "#ee4f35", "duration": 3.0, "transition": "flow" },
+      { "color": "#ffa22e", "duration": 3.5, "transition": "flow" },
+      { "color": "#ffe3a4", "duration": 4.0, "transition": "flow" },
+      { "color": "#ffb25c", "duration": 2.5, "transition": "flow" },
+      { "color": "#3d1b74", "duration": 3.0, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "christmas_garland",
+    "name": "Ёлочная гирлянда",
+    "category": "Праздник",
+    "description": "Классическая новогодняя палитра: рубин, изумруд, золото и сапфир",
+    "type": "timeline",
+    "speed": 1.0,
+    "steps": [
+      { "color": "#ff1424", "duration": 1.5, "transition": "flow" },
+      { "color": "#00df52", "duration": 1.5, "transition": "flow" },
+      { "color": "#ffae00", "duration": 1.5, "transition": "flow" },
+      { "color": "#0059ff", "duration": 1.5, "transition": "flow" },
+      { "color": "#ff1fa9", "duration": 1.3, "transition": "flow" }
+    ]
+  },
+  {
+    "id": "winter_sparkle",
+    "name": "Зимнее мерцание",
+    "category": "Праздник",
+    "description": "Ледяной голубой фон с нежными искрами снега и серебра",
+    "type": "generator",
+    "engine": "sparkle",
+    "speed": 1.0,
+    "intensity": 0.72,
+    "palette": ["#0a3cff", "#00c8ff", "#d9f4ff"]
+  },
+  {
+    "id": "party_pulse",
+    "name": "Вечеринка / Диско",
+    "category": "Праздник",
+    "description": "Энергичная смена ярких клубных цветов в такт празднику",
+    "type": "timeline",
+    "speed": 1.3,
+    "steps": [
+      { "color": "#ff003c", "duration": 0.5, "transition": "step" },
+      { "color": "#0066ff", "duration": 0.5, "transition": "step" },
+      { "color": "#00ff66", "duration": 0.5, "transition": "step" },
+      { "color": "#ffae00", "duration": 0.5, "transition": "step" },
+      { "color": "#cc00ff", "duration": 0.5, "transition": "step" },
+      { "color": "#00f0ff", "duration": 0.5, "transition": "step" }
+    ]
+  }
+]

@@ -1,0 +1,38 @@
+# Python & Virtual Environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# PyInstaller build artifacts
+pc/build/
+pc/dist/
+pc/*.spec
+pc/lumina.ico
+
+# Android & Gradle build artifacts
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/*.apk
+*.keystore
+*.jks
+
+# Release binaries (upload these to GitHub Releases instead of committing to git)
+release/*.exe
+release/*.apk
+
+# Logs, local configs & OS files
+*.log
+config.json
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
