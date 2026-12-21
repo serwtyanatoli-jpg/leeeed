@@ -62,14 +62,16 @@
 
 ### Studio Music Sync (12 Modes + 10 Palettes)
 - **Zero-Mic Digital Capture**: Windows **WASAPI Loopback** (speakers, headphones, USB DACs, and Bluetooth speakers with `0..250 ms` latency sync); Android system audio mix or microphone.
-- **Volume-Invariant Transient Detectors** with live `KICK`, `SNARE`, and `DROP` indicators:
+- **16-band equalizer** with adjustable gain and a solo preview on the strip. In 808 / Sub-Bass mode you can disable the kick flash.
+- **Drum controls** for kick, snare, hi-hat, ride and crash. Vocal + Cymbals gives each cymbal its own color accent and decay. [Detection tests and limitations (Russian)](docs/CYMBALS_BENCHMARK.md).
+- **Lighting modes**
   - **Kick Only** (`kick_only`) — crisp punch strictly on kick drums (35–118 Hz), ignoring vocals and hi-hats.
   - **Kick + Snare** (`kick_snare`) — dual-channel percussion (Bass color for kicks, High color for snares/claps).
   - **Bass Punch** (`bass_punch`) — atmospheric mid/high glow + punchy kick hits.
   - **808 / Sub-Bass** (`sub_808`) — deep sub-bass wave (24–92 Hz) tuned for phonk, trap, and DnB.
   - **Kick Sidechain** (`kick_invert`) — club ducking effect that dips on every kick and swells back up.
   - **Drop Rush** (`drop_rush`) — calm verses with an explosive color surge on drops.
-  - Plus **Beat**, **Frequency**, **Vocal + Hats**, **Rave / Strobe**, **Spectrum**, and **Chill / Lo-Fi**.
+  - Plus **Beat**, **Frequency**, **Vocal + Cymbals**, **Rave / Strobe**, **Spectrum**, and **Chill / Lo-Fi**.
 
 ### Zero-Freeze DXGI Ambilight (Windows)
 - GPU-accelerated screen capture via `dxcam` (with automatic `mss` fallback) for zero FPS drops in games.

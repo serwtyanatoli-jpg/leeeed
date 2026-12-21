@@ -155,6 +155,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "fps": 15,
     },
     "audio": {
+        "band_gains": [1.0] * 16,
+        "kick_gain": 1.0,
+        "snare_gain": 1.0,
+        "hat_gain": 1.0,
+        "ride_gain": 1.0,
+        "crash_gain": 1.0,
+        "sub_kick": True,
         "palette_id": "new_year",
         "sensitivity": 1.35,
         "smoothing": 0.42,

@@ -10,13 +10,7 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 import kotlin.math.*
 
-/**
- * Studio-grade Android Music Sync:
- * - "system" mode (default): attaches Android Visualizer(0) directly to the Global Output Mix!
- *   Reads music going to Bluetooth speakers, headphones, or phone speaker with ZERO microphone lag/noise.
- * - "mic" mode: low-latency AudioRecord microphone fallback if an OEM ROM restricts global mix.
- * - 6 studio reaction modes + Spectral Flux beat detector + 0..250ms BT speaker delay compensation.
- */
+/** Music lighting from the global mix or continuous microphone PCM. */
 class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     @Volatile var running = false
         private set
@@ -46,10 +40,12 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     @Volatile var kickVal = 0.0
     @Volatile var snareVal = 0.0
     @Volatile var hatVal = 0.0
+    @Volatile var rideVal = 0.0
+    @Volatile var crashVal = 0.0
     @Volatile var dropVal = 0.0
     @Volatile var bandsVal: DoubleArray = DoubleArray(16)
 
-    private var thread: Thread? = null
+    @Volatile private var thread: Thread? = null
     private var visualizer: Visualizer? = null
 
     private val validModes = listOf(
@@ -75,28 +71,27 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         "gold_vip" to Triple("#ff9500", "#d400ff", "#fff4d6")
     )
 
-    private val bandBins = arrayOf(
-        1..1, 2..2, 3..3, 4..5, 6..7, 8..10, 11..14, 15..20,
-        21..28, 29..38, 39..52, 53..70, 71..94, 95..126, 127..168, 169..220
-    )
-
-    // DSP runtime state (reset on start)
-    private var peakB = 0.04; private var peakK = 0.04; private var peak808 = 0.04
-    private var peakM = 0.035; private var peakV = 0.035; private var peakH = 0.022
-    private var peakSn = 0.022; private var peakHt = 0.015
-    private var bandPeaks = DoubleArray(16) { 0.028 }
-    private var smBands = DoubleArray(16)
-    private var smB = 0.0; private var sm808 = 0.0; private var smM = 0.0; private var smV = 0.0; private var smH = 0.0
-    private var prevKickNorm = 0.0; private var prevSnareNorm = 0.0; private var prevHatNorm = 0.0
-    private val kickFluxHist = ArrayDeque<Double>(28)
-    private val snareFluxHist = ArrayDeque<Double>(28)
-    private val hatFluxHist = ArrayDeque<Double>(20)
+    @Volatile private var bandGains = DoubleArray(16) { 1.0 }
+    @Volatile private var kickGain = 1.0
+    @Volatile private var snareGain = 1.0
+    @Volatile private var hatGain = 1.0
+    @Volatile private var rideGain = 1.0
+    @Volatile private var crashGain = 1.0
+    @Volatile private var subKick = true
+    @Volatile private var soloBand = -1
+    @Volatile private var subVal = 0.0
+    private val smBands = DoubleArray(16)
+    private var smB = 0.0
+    private var sm808 = 0.0
+    private var smM = 0.0
+    private var smV = 0.0
+    private var smH = 0.0
     private var beatIdx = 0
-    private var lastKickMs = 0L
-    private var lastSnareMs = 0L
     private var kickFlash = 0.0
     private var snareFlash = 0.0
     private var hatSpark = 0.0
+    private var rideSpark = 0.0
+    private var crashSpark = 0.0
     private var beatFlash = 0.0
     private var eFast = 0.0; private var eSlow = 0.0; private var dropHeat = 0.0
     private var curR = 0.0; private var curG = 0.0; private var curB = 0.0
@@ -143,6 +138,16 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         if (cfg.has("silence_color")) silenceColor = cfg.optString("silence_color", silenceColor)
         if (cfg.has("use_palette_colors")) usePaletteColors = cfg.optBoolean("use_palette_colors", usePaletteColors)
 
+        cfg.optJSONArray("band_gains")?.takeIf { it.length() == 16 }?.let { values ->
+            bandGains = DoubleArray(16) { values.optDouble(it, 1.0).coerceIn(0.0, 2.0) }
+        }
+        kickGain = cfg.optDouble("kick_gain", kickGain).coerceIn(0.0, 2.0)
+        snareGain = cfg.optDouble("snare_gain", snareGain).coerceIn(0.0, 2.0)
+        hatGain = cfg.optDouble("hat_gain", hatGain).coerceIn(0.0, 2.0)
+        rideGain = cfg.optDouble("ride_gain", rideGain).coerceIn(0.0, 2.0)
+        crashGain = cfg.optDouble("crash_gain", crashGain).coerceIn(0.0, 2.0)
+        subKick = cfg.optBoolean("sub_kick", subKick)
+        soloBand = cfg.optInt("solo_band", soloBand).takeIf { it in 0..15 } ?: -1
         if (wasRunning && oldSrc != sourceMode) {
             stop()
             start()
@@ -153,10 +158,23 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         put("running", running)
         put("source_mode", sourceMode)
         put("palette_id", paletteId)
+        put("palettes", JSONObject().apply {
+            for ((id, colors) in palettes) {
+                put(id, JSONObject().put("bass", colors.first).put("mid", colors.second).put("high", colors.third))
+            }
+        })
         put("reaction_mode", reactionMode)
         put("custom_bass", customBass)
         put("custom_mid", customMid)
         put("custom_high", customHigh)
+        put("band_gains", JSONArray(bandGains.toList()))
+        put("kick_gain", kickGain)
+        put("snare_gain", snareGain)
+        put("hat_gain", hatGain)
+        put("ride_gain", rideGain)
+        put("crash_gain", crashGain)
+        put("sub_kick", subKick)
+        put("solo_band", soloBand)
         put("sensitivity", sensitivity)
         put("smoothing", smoothing)
         put("min_floor", minFloor)
@@ -169,6 +187,7 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     }
 
     fun getTelemetryJson(): JSONObject = JSONObject().apply {
+        put("sub", subVal)
         put("bass", bassVal)
         put("mid", midVal)
         put("high", highVal)
@@ -176,6 +195,8 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         put("kick", kickVal)
         put("snare", snareVal)
         put("hat", hatVal)
+        put("ride", rideVal)
+        put("crash", crashVal)
         put("drop", dropVal)
         put("device", activeSourceLabel)
         val arr = JSONArray()
@@ -184,18 +205,14 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     }
 
     private fun resetDsp() {
-        peakB = 0.04; peakK = 0.04; peak808 = 0.04
-        peakM = 0.035; peakV = 0.035; peakH = 0.022
-        peakSn = 0.022; peakHt = 0.015
-        bandPeaks = DoubleArray(16) { 0.028 }
-        smBands = DoubleArray(16)
+        smBands.fill(0.0)
         smB = 0.0; sm808 = 0.0; smM = 0.0; smV = 0.0; smH = 0.0
-        prevKickNorm = 0.0; prevSnareNorm = 0.0; prevHatNorm = 0.0
-        kickFluxHist.clear(); snareFluxHist.clear(); hatFluxHist.clear()
-        kickFlash = 0.0; snareFlash = 0.0; hatSpark = 0.0; beatFlash = 0.0
+        beatIdx = 0
+        lastEmitMs = 0
+        kickFlash = 0.0; snareFlash = 0.0; hatSpark = 0.0; rideSpark = 0.0; crashSpark = 0.0; beatFlash = 0.0
         eFast = 0.0; eSlow = 0.0; dropHeat = 0.0
         curR = 0.0; curG = 0.0; curB = 0.0
-        lastSoundMs = System.currentTimeMillis()
+        lastSoundMs = android.os.SystemClock.elapsedRealtime()
         delayQ.clear()
     }
 
@@ -215,7 +232,8 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         } else {
             activeSourceLabel = "🎤 Микрофон телефона"
         }
-        thread = Thread({ micLoop() }, "LeeeedMic").apply { isDaemon = true; start() }
+        thread = Thread({ micLoop() }, "LeeeedMic").apply { isDaemon = true }
+        thread?.start()
     }
 
     @Synchronized
@@ -226,35 +244,36 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
             visualizer?.release()
         } catch (_: Exception) {}
         visualizer = null
+        soloBand = -1
+        subVal = 0.0
         thread?.interrupt()
         thread = null
         bassVal = 0.0; midVal = 0.0; highVal = 0.0; beatVal = 0.0
-        kickVal = 0.0; snareVal = 0.0; hatVal = 0.0; dropVal = 0.0
+        kickVal = 0.0; snareVal = 0.0; hatVal = 0.0; rideVal = 0.0; crashVal = 0.0; dropVal = 0.0
         bandsVal = DoubleArray(16)
     }
 
     private fun startSystemOutputVisualizer(): Boolean {
         return try {
             val vis = Visualizer(0)
-            val range = Visualizer.getCaptureSizeRange()
-            val capSize = range[1].coerceAtMost(1024)
+            visualizer = vis
+            val capSize = Visualizer.getCaptureSizeRange()[1]
             vis.captureSize = capSize
-            val maxRate = Visualizer.getMaxCaptureRate()
-            vis.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
-                override fun onFftDataCapture(v: Visualizer?, fftBytes: ByteArray?, samplingRate: Int) {
-                    if (!running || fftBytes == null || fftBytes.size < 32) return
-                    val nBins = fftBytes.size / 2
-                    val mags = DoubleArray(nBins)
-                    mags[0] = abs(fftBytes[0].toInt()).toDouble() / 128.0
-                    for (k in 1 until nBins) {
-                        val re = fftBytes[2 * k].toInt().toDouble() / 128.0
-                        val im = fftBytes[2 * k + 1].toInt().toDouble() / 128.0
-                        mags[k] = hypot(re, im)
-                    }
-                    processSpectrum(mags, nBins)
+            var analyzer: AudioSpectrum? = null
+            val status = vis.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {
+                    if (!running || v !== visualizer || waveform == null || waveform.size != capSize) return
+                    // Visualizer reports millihertz, and callbacks may have gaps.
+                    val rate = samplingRate / 1000
+                    if (rate <= 0) return
+                    val dsp = analyzer?.takeIf { it.rate == rate }
+                        ?: AudioSpectrum(rate, capSize, false).also { analyzer = it }
+                    dsp.snapshot(waveform)
+                    processSpectrum(dsp)
                 }
-            }, maxRate, false, true)
+                override fun onFftDataCapture(v: Visualizer?, data: ByteArray?, samplingRate: Int) {}
+            }, Visualizer.getMaxCaptureRate(), true, false)
+            check(status == Visualizer.SUCCESS)
             vis.enabled = true
             visualizer = vis
             true
@@ -265,132 +284,44 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         }
     }
 
-    private fun processSpectrum(mags: DoubleArray, nBins: Int) {
-        fun bandRms(lo: Int, hi: Int): Double {
-            val a = lo.coerceIn(1, nBins - 1)
-            val b = hi.coerceIn(a, nBins - 1)
-            var sum = 0.0
-            for (k in a..b) sum += mags[k] * mags[k]
-            return sqrt(sum / (b - a + 1))
-        }
-
-        val scale = nBins / 256.0
-        val raw808 = bandRms(1, max(2, (3 * scale).toInt()))
-        val rawK = bandRms(1, max(2, (4 * scale).toInt()))
-        val rawB = bandRms(1, max(3, (5 * scale).toInt()))
-        val rawM = bandRms(max(4, (6 * scale).toInt()), max(20, (44 * scale).toInt()))
-        val rawV = bandRms(max(5, (8 * scale).toInt()), max(24, (56 * scale).toInt()))
-        val rawSn = bandRms(max(18, (36 * scale).toInt()), min(nBins - 1, (118 * scale).toInt()))
-        val rawH = bandRms(max(21, (45 * scale).toInt()), min(nBins - 1, (200 * scale).toInt()))
-        val rawHt = bandRms(max(60, (125 * scale).toInt()), min(nBins - 1, (240 * scale).toInt()))
-        val silent = (rawB + rawM + rawH) < 0.0018
-
-        peakB = max(rawB, max(peakB * 0.986, 0.005))
-        peakK = max(rawK, max(peakK * 0.988, 0.005))
-        peak808 = max(raw808, max(peak808 * 0.987, 0.005))
-        peakM = max(rawM, max(peakM * 0.986, 0.004))
-        peakV = max(rawV, max(peakV * 0.986, 0.004))
-        peakH = max(rawH, max(peakH * 0.986, 0.003))
-        peakSn = max(rawSn, max(peakSn * 0.988, 0.003))
-        peakHt = max(rawHt, max(peakHt * 0.986, 0.0025))
-
-        val nb = if (silent) 0.0 else min(1.0, (rawB / peakB) * sensitivity)
-        val nk = if (silent) 0.0 else min(1.0, (rawK / peakK) * sensitivity)
-        val n808 = if (silent) 0.0 else min(1.0, (raw808 / peak808) * sensitivity)
-        val nm = if (silent) 0.0 else min(1.0, (rawM / peakM) * sensitivity)
-        val nv = if (silent) 0.0 else min(1.0, (rawV / peakV) * sensitivity)
-        val nh = if (silent) 0.0 else min(1.0, (rawH / peakH) * sensitivity)
-        val nsn = if (silent) 0.0 else min(1.0, (rawSn / peakSn) * sensitivity)
-        val nht = if (silent) 0.0 else min(1.0, (rawHt / peakHt) * sensitivity)
-
+    private fun processSpectrum(dsp: AudioSpectrum) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        dsp.analyze(nowMs, sensitivity, bandGains, kickGain, snareGain, hatGain, rideGain, crashGain)
         val sm = smoothing
-        for (bi in 0 until 16) {
-            val rng = bandBins[bi]
-            val lo = max(1, (rng.first * scale).toInt())
-            val hi = min(nBins - 1, max(lo, (rng.last * scale).toInt()))
-            val v = bandRms(lo, hi)
-            bandPeaks[bi] = max(v, max(bandPeaks[bi] * 0.986, 0.005))
-            val nvBand = if (silent) 0.0 else min(1.0, (v / bandPeaks[bi]) * sensitivity)
-            smBands[bi] = smBands[bi] * (sm * 0.65) + nvBand * (1.0 - sm * 0.65)
-        }
+        val frames = dsp.elapsed
+        val retention = (sm * 0.65).pow(frames)
+        for (i in smBands.indices) smBands[i] += (dsp.bands[i] - smBands[i]) * (1 - retention)
         bandsVal = smBands.copyOf()
-
-        val atk = 0.22
-        val dec = max(0.24, sm)
-        smB = smB * (if (nb > smB) atk else dec) + nb * (1.0 - if (nb > smB) atk else dec)
-        sm808 = sm808 * (if (n808 > sm808) 0.18 else max(0.32, sm * 0.95)) + n808 * (1.0 - if (n808 > sm808) 0.18 else max(0.32, sm * 0.95))
-        smM = smM * (if (nm > smM) atk else dec) + nm * (1.0 - if (nm > smM) atk else dec)
-        smV = smV * (if (nv > smV) 0.28 else max(0.36, sm)) + nv * (1.0 - if (nv > smV) 0.28 else max(0.36, sm))
-        smH = smH * (if (nh > smH) atk else dec) + nh * (1.0 - if (nh > smH) atk else dec)
-
-        val nowMs = System.currentTimeMillis()
-        if ((nb + nm + nh) > 0.05) lastSoundMs = nowMs
-        val isLongSilence = silenceReturn && (nowMs - lastSoundMs) > 4000L
-
-        val kickDecay = 0.62 + sm * 0.30
-        val snareDecay = 0.56 + sm * 0.28
-        val threshMult = max(0.75, 1.55 - (sensitivity - 1.0) * 0.26)
-
-        // Volume-invariant Kick onset detector
-        val kNorm = rawK / max(peakK, 1e-4)
-        val kFlux = max(0.0, kNorm - prevKickNorm)
-        prevKickNorm = kNorm
-        if (kickFluxHist.size >= 28) kickFluxHist.removeFirst()
-        kickFluxHist.addLast(kFlux)
-        val kfMean = if (kickFluxHist.isNotEmpty()) kickFluxHist.average() else 0.0
-        val isKick = !silent && kFlux > max(0.075, kfMean * (1.1 + threshMult * 0.55)) && nk > 0.25 && (nowMs - lastKickMs) > 150L
-        if (isKick) {
-            lastKickMs = nowMs
-            beatIdx++
-            kickFlash = 1.0
-            beatFlash = 1.0
-        } else {
-            kickFlash = max(0.0, kickFlash * kickDecay)
-            beatFlash = max(0.0, beatFlash * 0.80)
+        fun envelope(old: Double, target: Double): Double {
+            val retain = if (target > old) 0.2 else max(0.24, sm)
+            return target + (old - target) * retain.pow(frames)
         }
+        smB = envelope(smB, dsp.bass)
+        sm808 = envelope(sm808, dsp.sub)
+        smM = envelope(smM, dsp.mid)
+        smV = envelope(smV, dsp.vocal)
+        smH = envelope(smH, dsp.high)
+        subVal = sm808
+        if (dsp.bass + dsp.mid + dsp.high > 0.05) lastSoundMs = nowMs
+        val isLongSilence = silenceReturn && nowMs - lastSoundMs > 4000L
 
-        // Volume-invariant Snare / Clap onset detector
-        val snNorm = rawSn / max(peakSn, 1e-4)
-        val snFlux = max(0.0, snNorm - prevSnareNorm)
-        prevSnareNorm = snNorm
-        if (snareFluxHist.size >= 28) snareFluxHist.removeFirst()
-        snareFluxHist.addLast(snFlux)
-        val sfMean = if (snareFluxHist.isNotEmpty()) snareFluxHist.average() else 0.0
-        val isSnare = !silent && !isKick && (nowMs - lastKickMs) > 45L &&
-            snFlux > max(0.085, sfMean * (1.15 + threshMult * 0.55)) && nsn > 0.28 && (nowMs - lastSnareMs) > 160L
-        if (isSnare) {
-            lastSnareMs = nowMs
-            snareFlash = 1.0
-        } else {
-            snareFlash = max(0.0, snareFlash * snareDecay)
-        }
-
-        // Hi-Hat sparkle
-        val htNorm = rawHt / max(peakHt, 1e-4)
-        val htFlux = max(0.0, htNorm - prevHatNorm)
-        prevHatNorm = htNorm
-        if (hatFluxHist.size >= 20) hatFluxHist.removeFirst()
-        hatFluxHist.addLast(htFlux)
-        val hfMean = if (hatFluxHist.isNotEmpty()) hatFluxHist.average() else 0.0
-        if (!silent && htFlux > max(0.07, hfMean * 1.45) && nht > 0.22) {
-            hatSpark = min(1.0, max(hatSpark, 0.65 + 0.35 * nht))
-        } else {
-            hatSpark = max(0.0, hatSpark * 0.68)
-        }
-
-        // Drop / Energy Surge tracker
-        val eNow = 0.45 * nb + 0.35 * nm + 0.20 * nh
-        eFast = eFast * 0.86 + eNow * 0.14
-        eSlow = eSlow * 0.992 + eNow * 0.008
-        val surge = ((eFast - eSlow * 1.08) * 3.2).coerceIn(0.0, 1.0)
-        if (!silent && (surge > 0.25 || (isKick && eFast > 0.68))) {
-            dropHeat = min(1.0, max(dropHeat, max(surge, if (isKick && eFast > 0.72) 0.85 else 0.0)))
-        } else {
-            dropHeat = max(0.0, dropHeat * 0.985)
-        }
+        if (dsp.kickHit) beatIdx++
+        kickFlash = if (dsp.kickHit) 1.0 else kickFlash * (0.62 + sm * 0.30).pow(frames)
+        beatFlash = if (dsp.kickHit) 1.0 else beatFlash * 0.8.pow(frames)
+        snareFlash = if (dsp.snareHit) 1.0 else snareFlash * (0.56 + sm * 0.28).pow(frames)
+        hatSpark = if (dsp.hatHit) 1.0 else hatSpark * 0.68.pow(frames)
+        rideSpark = if (dsp.rideHit) 1.0 else rideSpark * 0.84.pow(frames)
+        crashSpark = if (dsp.crashHit) 1.0 else crashSpark * 0.93.pow(frames)
+        val intensity = 0.45 * dsp.bass + 0.35 * dsp.mid + 0.20 * dsp.high
+        val seconds = frames * 0.01067
+        eFast += (intensity - eFast) * (1 - exp(-seconds / 0.075))
+        eSlow += (intensity - eSlow) * (1 - exp(-seconds / 1.6))
+        val surge = (eFast - eSlow * 1.2) * 2.5
+        dropHeat = if (dsp.kickHit && eSlow > 0.08 && surge > 0.25)
+            max(dropHeat, min(1.0, surge)) else dropHeat * exp(-seconds / 0.55)
 
         bassVal = smB; midVal = smM; highVal = smH; beatVal = beatFlash
-        kickVal = kickFlash; snareVal = snareFlash; hatVal = hatSpark; dropVal = dropHeat
+        kickVal = kickFlash; snareVal = snareFlash; hatVal = hatSpark; rideVal = rideSpark; crashVal = crashSpark; dropVal = dropHeat
         val level = max(smB, max(smM * 0.88, smH * 0.88))
         val fl = minFloor
 
@@ -401,7 +332,13 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         val ch = ColorMath.hexToRgb(hh)
         val sharpMode = reactionMode in listOf("kick_only", "kick_snare", "party_strobe", "drop_rush", "kick_invert")
 
+        val selected = soloBand
         val (tr, tg, tb) = when {
+            selected in smBands.indices -> {
+                val color = if (selected < 5) cb else if (selected < 11) cm else ch
+                val amount = smBands[selected]
+                Triple(color.first * amount, color.second * amount, color.third * amount)
+            }
             isLongSilence -> {
                 val sc = ColorMath.hexToRgb(silenceColor)
                 val breath = 0.72 + 0.28 * sin(nowMs / 950.0)
@@ -424,9 +361,10 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
                 Triple(col.first * amp, col.second * amp, col.third * amp)
             }
             reactionMode == "sub_808" -> {
+                val accent = if (subKick) kickFlash else 0.0
                 val subE = min(1.0, sm808.pow(1.35) * 1.08)
-                val col = ColorMath.lerpRgb(cb, cm, min(0.55, subE * 0.45 + kickFlash * 0.25))
-                val amp = max(fl * 0.7, min(1.0, subE * 0.88 + kickFlash * 0.28))
+                val col = ColorMath.lerpRgb(cb, cm, min(0.55, subE * 0.45 + accent * 0.25))
+                val amp = max(fl * 0.7, min(1.0, subE * 0.88 + accent * 0.28))
                 Triple(col.first * amp, col.second * amp, col.third * amp)
             }
             reactionMode == "kick_invert" -> {
@@ -451,8 +389,11 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
             }
             reactionMode == "vocal_spark" -> {
                 val melCol = ColorMath.lerpRgb(cm, cb, min(0.45, smB * 0.35))
-                val col = ColorMath.lerpRgb(melCol, ch, min(1.0, hatSpark * 0.92))
-                val amp = max(fl, min(1.0, 0.16 + 0.64 * smV + 0.36 * hatSpark))
+                val rideCol = ColorMath.lerpRgb(melCol, ColorMath.lerpRgb(cm, ch, 0.55), rideSpark)
+                val hatCol = ColorMath.lerpRgb(rideCol, ch, 0.92 * hatSpark)
+                val col = ColorMath.lerpRgb(hatCol, Triple(255, 255, 255), 0.78 * crashSpark)
+                val accent = maxOf(0.36 * hatSpark, 0.50 * rideSpark, 0.78 * crashSpark)
+                val amp = max(fl, min(1.0, 0.16 + 0.64 * smV + accent))
                 Triple(col.first * amp, col.second * amp, col.third * amp)
             }
             reactionMode == "beat_cycle" -> {
@@ -461,10 +402,10 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
                 Triple(c.first * amp, c.second * amp, c.third * amp)
             }
             reactionMode == "spectrum_hue" -> {
-                val ratio = (smH / (smB + smM + smH + 1e-5)).coerceIn(0.0, 1.0)
+                val ratio = dsp.centroid
                 val amp = max(fl, min(1.0, level * 0.9 + beatFlash * 0.25))
                 if (usePaletteColors) {
-                    val pos = (ratio * 1.45).coerceIn(0.0, 1.0)
+                    val pos = (ratio * 1.65).coerceIn(0.0, 1.0)
                     val col = if (pos <= 0.5) ColorMath.lerpRgb(cb, cm, pos * 2.0) else ColorMath.lerpRgb(cm, ch, (pos - 0.5) * 2.0)
                     Triple(col.first * amp, col.second * amp, col.third * amp)
                 } else {
@@ -541,8 +482,8 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
 
     @SuppressLint("MissingPermission")
     private fun micLoop() {
-        val sampleRate = 22050
-        val fftSize = 512
+        val sampleRate = 44100
+        val hop = 512
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
@@ -553,7 +494,7 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                max(minBuf, fftSize * 4)
+                max(minBuf, hop * 8)
             )
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                 lastError = "Нет доступа к микрофону. Разрешите запись звука в настройках Android."
@@ -562,66 +503,23 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
             }
             recorder.startRecording()
 
-            val pcm = ShortArray(fftSize)
-            val re = DoubleArray(fftSize)
-            val im = DoubleArray(fftSize)
-            val window = DoubleArray(fftSize) { i -> 0.5 * (1.0 - cos(2.0 * PI * i / (fftSize - 1))) }
-            val mags = DoubleArray(fftSize / 2)
-
-            while (running) {
-                val read = recorder.read(pcm, 0, fftSize)
-                if (read < fftSize) continue
-                for (i in 0 until fftSize) {
-                    re[i] = (pcm[i] / 32768.0) * window[i]
-                    im[i] = 0.0
-                }
-                fft(re, im)
-                for (k in 0 until fftSize / 2) {
-                    mags[k] = hypot(re[k], im[k]) / (fftSize * 0.5)
-                }
-                processSpectrum(mags, fftSize / 2)
+            val pcm = ShortArray(hop)
+            val dsp = AudioSpectrum(recorder.sampleRate, 2048, true)
+            while (running && Thread.currentThread() === thread) {
+                val read = recorder.read(pcm, 0, hop)
+                if (!running || Thread.currentThread() !== thread) break
+                check(read >= 0) { "AudioRecord: $read" }
+                if (read == 0) continue
+                dsp.push(pcm, read)
+                processSpectrum(dsp)
             }
         } catch (e: Exception) {
+            if (Thread.currentThread() !== thread) return
             lastError = "Ошибка микрофона: ${e.message}"
             running = false
         } finally {
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
-        }
-    }
-
-    private fun fft(re: DoubleArray, im: DoubleArray) {
-        val n = re.size
-        var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) {
-                val tr = re[i]; re[i] = re[j]; re[j] = tr
-                val ti = im[i]; im[i] = im[j]; im[j] = ti
-            }
-        }
-        var len = 2
-        while (len <= n) {
-            val ang = -2.0 * PI / len
-            val wlenRe = cos(ang); val wlenIm = sin(ang)
-            var i = 0
-            while (i < n) {
-                var wRe = 1.0; var wIm = 0.0
-                for (k in 0 until len / 2) {
-                    val uRe = re[i + k]; val uIm = im[i + k]
-                    val vRe = re[i + k + len / 2] * wRe - im[i + k + len / 2] * wIm
-                    val vIm = re[i + k + len / 2] * wIm + im[i + k + len / 2] * wRe
-                    re[i + k] = uRe + vRe; im[i + k] = uIm + vIm
-                    re[i + k + len / 2] = uRe - vRe; im[i + k + len / 2] = uIm - vIm
-                    val nRe = wRe * wlenRe - wIm * wlenIm
-                    wIm = wRe * wlenIm + wIm * wlenRe
-                    wRe = nRe
-                }
-                i += len
-            }
-            len = len shl 1
         }
     }
 }

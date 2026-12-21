@@ -411,20 +411,38 @@
 
             <!-- 16-Band Pro Spectrum with Peak-Hold Caps -->
             <div class="spectrum-stage">
-              <div class="spectrum-bars" id="spectrum-bars"></div>
-              <div class="spectrum-bands-labels">
-                <span>SUB</span>
-                <span>BASS</span>
-                <span>MID</span>
-                <span>HIGH</span>
+              <div class="spectrum-toolbar">
+                <span id="spectrum-range">Выберите полосу для настройки</span>
+                <div class="audio-hit-pills">
+                  <span class="beat-pill" id="sub-pill">Саб</span>
+                  <span class="beat-pill kick-pill" id="kick-pill">Бочка</span>
+                  <span class="beat-pill snare-pill" id="snare-pill">Снейр</span>
+                  <span class="beat-pill" id="hat-pill">Хэт</span>
+                  <span class="beat-pill" id="ride-pill">Райд</span>
+                  <span class="beat-pill" id="crash-pill">Крэш</span>
+                  <span class="beat-pill drop-pill" id="drop-pill">Дроп</span>
+                </div>
+              </div>
+              <div class="spectrum-bars" id="spectrum-bars" role="group" aria-label="16 полос спектра"></div>
+              <div class="spectrum-bands-labels" id="spectrum-labels" aria-hidden="true"></div>
+              <div class="band-editor hidden" id="band-editor">
+                <span id="band-swatch" aria-hidden="true"></span>
+                <label for="band-gain" id="band-name"></label>
+                <input type="range" id="band-gain" min="0" max="2" step="0.05" value="1" />
+                <output id="band-value" for="band-gain">100%</output>
+                <button class="btn-secondary btn-xs" id="band-solo" aria-pressed="false">На ленту</button>
+                <button class="btn-ghost btn-xs" id="band-close">Готово</button>
               </div>
               <div class="spectrum-footer">
                 <span class="sub-inline truncate" id="audio-active-dev">Источник: системный звук Windows</span>
-                <div class="audio-hit-pills">
-                  <span class="beat-pill kick-pill" id="kick-pill">KICK</span>
-                  <span class="beat-pill snare-pill" id="snare-pill">SNARE</span>
-                  <span class="beat-pill drop-pill" id="drop-pill">DROP</span>
-                </div>
+                <button class="btn-ghost btn-xs" id="drum-settings" aria-expanded="false" aria-controls="drum-panel">Настроить ударные</button>
+              </div>
+              <div class="hidden" id="drum-panel">
+                <div class="slider-row"><label for="kick-gain">Бочка</label><input id="kick-gain" type="range" min="0" max="2" step="0.05" value="1"><output for="kick-gain" id="kick-value">100%</output></div>
+                <div class="slider-row"><label for="snare-gain">Снейр</label><input id="snare-gain" type="range" min="0" max="2" step="0.05" value="1"><output for="snare-gain" id="snare-value">100%</output></div>
+                <div class="slider-row"><label for="hat-gain">Хэт</label><input id="hat-gain" type="range" min="0" max="2" step="0.05" value="1"><output for="hat-gain" id="hat-value">100%</output></div>
+                <div class="slider-row"><label for="ride-gain">Райд</label><input id="ride-gain" type="range" min="0" max="2" step="0.05" value="1"><output for="ride-gain" id="ride-value">100%</output></div>
+                <div class="slider-row"><label for="crash-gain">Крэш</label><input id="crash-gain" type="range" min="0" max="2" step="0.05" value="1"><output for="crash-gain" id="crash-value">100%</output></div>
               </div>
             </div>
             <div class="error-banner hidden" id="audio-error-banner"></div>
@@ -450,7 +468,7 @@
                 </div>
 
                 <div class="field">
-                  <label>Режим цветомузыки <span class="tip-q" data-tip="12 алгоритмов реакции на музыку: точные триггеры на кики (бочку), снейр/клэп, глубокий саб-бас 808, клубный сайчейн, взрыв на дропах, вокал + хэты, частоты и чилл">?</span></label>
+                  <label>Режим цветомузыки <span class="tip-q" data-tip="12 алгоритмов реакции на музыку: точные триггеры на кики (бочку), снейр/клэп, глубокий саб-бас 808, клубный сайчейн, взрыв на дропах, вокал и тарелки (хэт, райд, крэш), частоты и чилл">?</span></label>
                   <div class="mode-grid-3" id="audio-reaction-seg">
                     <button class="seg-btn" data-react="kick_only">Только кик</button>
                     <button class="seg-btn" data-react="kick_snare">Кик + Снейр</button>
@@ -460,7 +478,7 @@
                     <button class="seg-btn" data-react="drop_rush">Дроп-взрыв</button>
                     <button class="seg-btn" data-react="beat_cycle">На бит</button>
                     <button class="seg-btn" data-react="freq_flow">Частоты</button>
-                    <button class="seg-btn" data-react="vocal_spark">Вокал + Хэты</button>
+                    <button class="seg-btn" data-react="vocal_spark">Вокал + тарелки</button>
                     <button class="seg-btn" data-react="party_strobe">Рейв / Строб</button>
                     <button class="seg-btn" data-react="spectrum_hue">Спектр</button>
                     <button class="seg-btn" data-react="energy_glow">Чилл / Lo-Fi</button>
@@ -491,6 +509,10 @@
                   <label>Средние <input type="color" id="audio-c-mid" value="#8c00ff" /></label>
                   <label>Верх <input type="color" id="audio-c-high" value="#00b7ff" /></label>
                 </div>
+                <label class="check-row hidden" id="sub-kick-row">
+                  <input type="checkbox" id="sub-kick" checked />
+                  <span>Добавлять вспышку бочки к саб-басу 808</span>
+                </label>
                 <label class="check-row" style="margin-top:-4px;">
                   <input type="checkbox" id="audio-use-palette" checked />
                   <span>Только цвета палитры (выкл. = авто-радуга) <span class="tip-q" data-tip="Включено: «Только кик», «На бит», «Дроп», «Спектр» и «Рейв» используют только выбранную палитру (или ваши «Свои цвета»). Выключено: автоматическая смена ярких цветов по всему спектру на каждый кик/бит">?</span></span>

@@ -1,20 +1,11 @@
-"""Studio-grade crash-proof Windows WASAPI Loopback audio visualizer for leeeed 4.1.
-Features:
-- Single dedicated PortAudio thread + 512-sample (10.6 ms) low-latency callback
-- 2048-sample sliding Hann FFT ring buffer (23.4 Hz resolution for crisp sub-bass kicks)
-- Volume-invariant Spectral Flux Kick (35-115 Hz), Snare/Clap, Hi-Hat, and Drop/Build-up detectors
-- 12 studio lighting modes (kick_only, kick_snare, bass_punch, sub_808, kick_invert, drop_rush,
-  beat_cycle, freq_flow, vocal_spark, party_strobe, spectrum_hue, energy_glow)
-- 10 curated music palettes + custom 3-band palette
-- Bluetooth speaker delay compensation (0..250 ms timestamped output ring buffer)
-- Direct digital capture from any Windows output (BT speakers, USB DAC, HDMI, headphones) without mic!
-"""
+"""WASAPI capture and two-resolution music analysis for the light engine."""
 from __future__ import annotations
 
 import collections
 import colorsys
 import ctypes
 import logging
+import math
 import queue
 import threading
 import time
@@ -120,10 +111,279 @@ BEAT_CYCLE_COLORS = [
     (255, 0, 128),
 ]
 
-BAND_EDGES = [
-    26, 48, 76, 115, 170, 250, 370, 540,
-    800, 1180, 1720, 2500, 3600, 5200, 7400, 10400, 14800,
-]
+BAND_EDGES = (24, 44, 64, 92, 130, 190, 280, 410, 600, 900, 1350,
+              2000, 3000, 4500, 6500, 9600, 14800)
+
+
+class _Spectrum:
+    """Integrate power over Hz intervals, splitting boundary bins by overlap."""
+
+    def __init__(self, size: int, rate: int, edges):
+        self.size = size
+        self.window = np.hanning(size).astype(np.float32)
+        self.window *= math.sqrt(4 / (size * np.dot(self.window, self.window)))
+        # Bin k occupies [k - 0.5, k + 0.5]. Exclude DC and Nyquist.
+        offsets = np.clip(np.asarray(edges) * size / rate - 0.5, 0, size // 2 - 1)
+        self.indices = offsets.astype(int)
+        self.fraction = offsets - self.indices
+        self.end = min(size // 2, self.indices.max() + 2)
+
+    def measure(self, samples):
+        mag = np.abs(np.fft.rfft(samples[-self.size:] * self.window))[1:self.end]
+        power = np.square(mag, dtype=np.float64)
+        total = np.empty(len(power) + 1)
+        total[0] = 0
+        np.cumsum(power, out=total[1:])
+        boundaries = total[self.indices] + self.fraction * power.take(self.indices, mode="clip")
+        return np.sqrt(np.maximum(0, np.diff(boundaries))), mag
+
+
+class _Onset:
+    """Compare rising spectral amplitudes to recent energy, including sustained notes."""
+
+    def __init__(self, cooldown: float, threshold: float):
+        self.cooldown = cooldown
+        self.threshold = threshold
+        self.previous = None
+        self.floor = 0.0
+        self.amplitude = self.flux = 0.0
+        self.peak = 0.01
+        self.last = -10.0
+
+    def detect(self, bins, now, dt, reference, sensitivity, gain, minimum=0.0):
+        if not len(bins):
+            return False
+        positive = bins if self.previous is None else np.maximum(0, bins - self.previous)
+        self.previous = bins
+        amplitude = math.sqrt(float(np.dot(bins, bins)))
+        self.amplitude = amplitude
+        self.peak = max(0.004, amplitude, self.peak * math.exp(-dt / 0.65))
+        self.flux = math.sqrt(float(np.dot(positive, positive)))
+        flux = self.flux / max(self.peak, reference * 0.22)
+        # Stabilise the threshold when a 96 kHz device delivers twice as many frames.
+        flux *= min(1.7, max(0.65, 0.01067 / dt))
+        threshold = max(self.threshold, 2.8 * self.floor)
+        self.floor += (min(flux, 1.0) - self.floor) * (1 - math.exp(-dt / 0.24))
+        if (gain <= 0 or now - self.last < self.cooldown
+                or amplitude < max(0.0015, reference * 0.035, minimum)
+                or flux * math.sqrt(sensitivity * gain / 1.35) < threshold):
+            return False
+        self.last = now
+        return True
+
+
+class _Attack:
+    """Track a band's spectral rise and level independently of loud bass."""
+
+    def __init__(self):
+        self.previous = None
+        self.level = self.flux = self.rise = self.score = 0.0
+        self.peak = 0.0
+
+    def update(self, bins, decay, reference):
+        positive = bins if self.previous is None else np.maximum(0, bins - self.previous)
+        self.previous = bins
+        self.flux = math.sqrt(float(np.dot(positive, positive)))
+        level = math.sqrt(float(np.dot(bins, bins)))
+        change = level - self.level
+        self.level = level
+        self.peak = max(level, self.peak * decay)
+        self.rise = change / max(level, 1e-6)
+        # Positive bin differences alone also respond to shifting harmonics.
+        # Require a net increase, with a small absolute gate for silence.
+        # Let a sharp new attack escape the long tail of a previous accent.
+        local_peak = min(self.peak, 2.4 * level) if self.rise > 0.55 else self.peak
+        scale = max(0.002, 0.025 * reference, 0.35 * level + 0.65 * local_peak)
+        self.score = (0.45 * self.flux + 0.55 * change) / scale
+        return positive
+
+
+def _spread(bins, level):
+    """Normalized spectral L1/L2 ratio, low for a narrow tone."""
+    if not len(bins) or level < 1e-6:
+        return 0.0
+    return float(bins.sum()) / (math.sqrt(len(bins)) * level)
+
+
+class _Cymbals:
+    """Assign one onset to one envelope. Wait ~21 ms for ambiguous attacks."""
+
+    def __init__(self):
+        self.history = collections.deque([0.0] * 3, maxlen=3)
+        self.age = None
+        self.last = self.last_crash = -10.0
+
+    def detect(self, h, s, mid, kick, hat_bins, snare_bins, air_start, lower_end,
+               now, dt, ref, edge, strength, gains):
+        background = self.history[0]
+        self.history.append(h.level)
+        if self.age is None:
+            if now - self.last < 0.05:
+                return None
+            # A crash can start more gradually than a closed hat.
+            swell = (h.score * strength > 0.18 and h.rise > 0.15 and h.level > 0.022 * ref
+                     and kick.flux > 0.06 * ref and s.level > 0.045 * ref
+                     and _spread(hat_bins, h.level) > 0.67)
+            if not edge and not swell:
+                return None
+            self.last = now
+            self.age = 0.0
+            self.background = background
+            lower = snare_bins[:lower_end]
+            self.low_share = math.sqrt(float(np.dot(lower, lower))) / max(1e-6, s.level)
+            self.edge = edge
+            self.score = h.score * strength
+        else:
+            self.age += dt
+            self.edge |= edge
+            self.score = max(self.score, h.score * strength)
+        if self.age < 0.019:
+            self.spread = _spread(hat_bins, h.level)
+            # A fresh, diffuse attack in both bands lacks a metallic peak.
+            # Don't delay quiet hats that already crossed threshold late.
+            if (self.edge and max(h.level, s.level) < 0.12 * ref
+                    and self.spread > 0.81 and _spread(snare_bins, s.level) > 0.78
+                    and self.background < 0.14 * h.level):
+                self.age = None
+                return "hat" if self.score * math.sqrt(gains["hat"]) > 0.28 else None
+            self.high, self.snap = h.level, s.level
+            return None
+        self.age = None
+        if now - self.last > 0.06:
+            return None
+        top = hat_bins[air_start:] if air_start is not None else ()
+        air = math.sqrt(float(np.dot(top, top))) if len(top) else 0.0
+        lower = snare_bins[:lower_end]
+        low = math.sqrt(float(np.dot(lower, lower)))
+        spread = _spread(hat_bins, h.level)
+        body = _spread(snare_bins, s.level)
+
+        # A growing broadband wash, often coincident with a kick accent.
+        # Energy shifts up from the initial attack as the cymbal opens.
+        shift = self.low_share - low / max(s.level, 1e-6)
+        growing = ((kick.amplitude < 0.36 * ref or shift > 0.05) and h.level > 1.10 * self.high and h.flux > 0.33 * h.level
+                   and h.level > 0.10 * ref and low < 0.69 * s.level and body < 0.83
+                   and h.level < min(1.40 * s.level, 1.15 * mid.level))
+        accent = (kick.amplitude > 0.45 * ref and air < 0.60 * h.level
+                  and h.level > max(0.045 * ref, 1.02 * self.high)
+                  and h.level < s.level and body > 0.58 and spread < 0.79
+                  and low < 0.66 * s.level and shift > 0.08)
+        wash = (kick.amplitude > 0.37 * ref and 0.65 < spread < 0.82
+                and self.spread > max(0.76, spread + 0.012) and air < 0.75 * h.level
+                and 0.56 < body < 0.855 and s.level > 0.05 * ref
+                and h.level > max(0.027 * ref, 0.83 * self.high)
+                and low < 0.70 * s.level and shift > 0.12
+                and 0.28 * h.level < h.flux < 0.61 * h.level)
+        splash = (kick.amplitude > 0.55 * ref and self.high > 1.4 * self.snap
+                  and low < 0.45 * s.level and h.level > 0.14 * ref
+                  and h.level > 0.54 * self.high
+                  and spread > 0.73 and air > 0.60 * h.level and body > 0.58)
+        crash = 0.55 < spread < 0.82 and (growing or accent or wash or splash)
+
+        # A ride has a ringing midrange and a sustained metallic tail.
+        bell = (h.level > max(0.76 * self.high, 0.075 * ref) and body < 0.735
+                and self.high > 1.04 * self.snap and air > 0.43 * h.level
+                and (self.background > 0.14 * self.high or h.level > 3 * mid.level)
+                and 0.50 < spread < 0.835 and s.level > 0.1 * h.level)
+        ringing = (air < 0.71 * h.level and self.high < 0.95 * self.snap
+                   and 0.32 * self.high < h.level < 0.94 * self.high
+                   and low > 0.72 * s.level and h.flux < 0.26 * h.level
+                   and 0.50 < spread < 0.855 and self.background > 0.08 * self.high)
+        if crash:
+            if now - self.last_crash < 0.20:
+                return None
+            self.last_crash = now
+            channel = "crash"
+        elif bell or ringing:
+            channel = "ride"
+        elif self.edge:
+            channel = "hat"
+        else:
+            return None
+        # Classify first, so muting a ride can never turn it into a hat.
+        threshold = 0.18 if channel == "crash" else 0.28
+        return channel if self.score * math.sqrt(gains[channel]) > threshold else None
+
+
+class _Percussion:
+    """Causal hat and snare decisions. The snare gets one frame of confirmation."""
+
+    def __init__(self):
+        self.snare = _Attack()
+        self.hat = _Attack()
+        self.body = _Attack()
+        self.mid = _Attack()
+        self.pending = False
+        self.last_snare = -10.0
+        self.layered = self.dense = False
+        self.cymbals = _Cymbals()
+
+    def detect(self, snare_bins, hat_bins, body_bins, mid_bins, air_start, lower_end, kick, now, dt,
+               reference, sensitivity, snare_gain, gains):
+        s, h, body, mid = self.snare, self.hat, self.body, self.mid
+        decay = math.exp(-dt / 0.65)
+        s.update(snare_bins, decay, reference)
+        hat_rise = h.update(hat_bins, decay, reference)
+        body.update(body_bins, decay, reference)
+        mid.update(mid_bins, decay, reference)
+        timing = min(1.7, max(1.0, 0.01067 / dt))
+        strength = timing * math.sqrt(sensitivity / 1.35)
+
+        # A hat has its own high-frequency edge, even on a snare accent.
+        bright = h.flux > 0.4 * s.flux or h.level > 0.5 * s.level or h.rise > s.rise + 0.28
+        hat = (h.level > max(0.0015, 0.008 * reference)
+               and h.rise > 0.15 and h.score * strength * math.sqrt(max(gains.values())) > 0.28
+               and bright and (h.rise > 0.35 or h.score > 0.35 or h.flux > 0.65 * s.flux))
+        # A snare's broadband edge also excites 6–9.5 kHz. In a mixed
+        # attack look for independent energy above that range. Bypass
+        # on narrowband devices that cannot capture the full upper band.
+        if hat and air_start is not None and h.level <= 1.05 * s.level:
+            air = hat_rise[air_start:]
+            share = 0.34 if h.flux > 0.8 * s.flux else 0.46
+            hat = float(np.dot(air, air)) > (share * h.flux) ** 2
+        cymbal = self.cymbals.detect(
+            h, s, mid, kick, hat_bins, snare_bins, air_start, lower_end,
+            now, dt, reference, hat, strength, gains,
+        )
+
+        # Reject the leading click of a kick and the tail of a bright cymbal.
+        snare = (self.pending
+                 and (kick.amplitude < 1.1 * body.level or kick.amplitude < 0.18 * reference
+                      or body.flux > 1.3 * kick.flux)
+                 and (body.level > 0.68 * s.level or s.level > 1.4 * mid.level)
+                 and (s.level > 0.75 * h.level or body.level > 2 * h.level))
+        # A kick can mask the snare body. Confirm the midrange on the
+        # following frame instead of rejecting every coincident attack.
+        layered = (self.layered and kick.amplitude > 0.34 * reference
+                   and mid.level > 0.20 * reference and body.level > 0.26 * reference
+                   and s.level > max(0.25 * reference, 0.28 * kick.amplitude, 0.68 * h.level))
+        dense = (self.dense and kick.amplitude > 0.55 * reference and h.level < 0.09 * reference
+                 and min(body.level, mid.level) > 0.34 * reference and s.level > 0.15 * reference
+                 and s.flux > 0.055 * reference)
+        snare = (snare_gain > 0 and now - self.last_snare >= 0.073 and (snare or layered or dense))
+        if snare:
+            self.last_snare = now
+
+        spread = _spread(snare_bins, s.level)
+        attack = s.score * strength * math.sqrt(snare_gain)
+        self.layered = (attack > 0.195 and s.rise > 0.115 and spread > 0.79 and body.score > 0.115
+                        and s.flux > 0.65 * h.flux and body.flux + mid.flux > 1.3 * h.flux)
+        self.dense = (attack > 0.145 and spread > 0.59 and kick.flux > 0.07 * reference
+                      and mid.flux > 0.08 * reference and mid.level > 0.23 * reference
+                      and body.score > 0.145 and s.level > max(0.065 * reference, 0.8 * h.level))
+
+        # Snares usually have a lower body and broadband snap. A short isolated
+        # electronic clap can have a sharp snap without the lower component.
+        has_body = (body.score > 0.16 and body.flux + mid.flux > 1.5 * h.flux
+                    and body.level > 0.4 * s.level)
+        snap = s.flux > 1.6 * h.flux and s.level > 1.4 * mid.level and s.rise > 0.35
+        broadband = spread > 0.69
+        self.pending = (attack > 0.17 and s.rise > 0.14
+                        and s.level > max(0.0015, 0.01 * reference) and (has_body or snap)
+                        and (broadband or s.rise > 0.45)
+                        and (kick.amplitude < 0.5 * body.level or kick.amplitude < 0.13 * reference
+                             or body.flux > 2 * kick.flux))
+        return snare, cymbal
 
 
 class _WAVEOUTCAPSW(ctypes.Structure):
@@ -165,34 +425,35 @@ class AudioDspProcessor:
 
     def __init__(self, sample_rate: int = 48000, fft_size: int = 2048):
         self.sample_rate = int(sample_rate)
-        self.fft_size = int(fft_size)
-        self.ring = np.zeros(self.fft_size, dtype=np.float32)
-        self.window = np.hanning(self.fft_size).astype(np.float32)
-        freqs = np.fft.rfftfreq(self.fft_size, d=1.0 / float(self.sample_rate))
-        self.freqs = freqs
+        # Aim for 43 ms on transients and 171 ms on bass. Keep FFT sizes
+        # efficient at 44.1/48/88.2/96/192 kHz and on narrowband inputs.
+        scale = 2 ** round(math.log2(self.sample_rate / 48000))
+        self.fft_size = max(256, round(fft_size * scale))
+        self.ring = np.zeros(4 * self.fft_size, dtype=np.float32)
+        self.low = _Spectrum(len(self.ring), self.sample_rate, BAND_EDGES[:7])
+        self.fast = _Spectrum(self.fft_size, self.sample_rate, BAND_EDGES)
+        self.freqs = np.fft.rfftfreq(self.fft_size, 1 / self.sample_rate)[1:self.fast.end]
 
-        # Precision frequency bands for instrument isolation
-        self.sub808_mask = (freqs >= 24) & (freqs < 92)
-        self.kick_mask = (freqs >= 35) & (freqs < 118)
-        self.bass_mask = (freqs >= 28) & (freqs < 190)
-        self.snare_snap_mask = (freqs >= 1700) & (freqs < 5500)
-        self.vocal_mask = (freqs >= 280) & (freqs < 2600)
-        self.mid_mask = (freqs >= 190) & (freqs < 2000)
-        self.high_mask = (freqs >= 2000) & (freqs < 12000)
-        self.hat_mask = (freqs >= 6000) & (freqs < 14500)
-        self.band_masks = [(freqs >= BAND_EDGES[i]) & (freqs < BAND_EDGES[i + 1]) for i in range(16)]
-        self.spec_freqs_norm = np.clip((freqs - 60.0) / 5500.0, 0.0, 1.0)
+        def bins(lo, hi):
+            return slice(*np.searchsorted(self.freqs, [lo, hi]))
 
-        # Adaptive gain peaks (fast-adapting AGC so quiet volume works just as well as 100%)
-        self.peak_bass = 0.04
-        self.peak_kick = 0.04
-        self.peak_sub808 = 0.04
-        self.peak_mid = 0.035
-        self.peak_vocal = 0.035
-        self.peak_high = 0.022
-        self.peak_snare = 0.022
-        self.peak_hat = 0.015
-        self.band_peaks = np.full(16, 0.028, dtype=np.float32)
+        self.kick_bins = bins(35, 118)
+        self.upper_bass_bins = bins(118, 280)
+        self.snare_bins = bins(1700, 5500)
+        self.lower_end = bins(1700, 3300).stop - self.snare_bins.start
+        self.snare_body = bins(150, 440)
+        self.snare_mid = bins(440, 1600)
+        self.hat_bins = bins(6000, 14500)
+        self.air_start = (bins(9500, 14500).start - self.hat_bins.start
+                          if self.sample_rate >= 29000 else None)
+        self.vocal_bins = bins(280, 2600)
+        self.centroid_weights = np.clip((self.freqs - 60) / 5500, 0, 1).astype(np.float32)
+        self.kick = _Onset(0.115, 0.19)
+        self.percussion = _Percussion()
+        self.reference = 0.025
+        self.pending_samples = 0
+        self.last_step = None
+        self.last_sample = None
 
         # Smoothed envelopes
         self.sm_bands = np.zeros(16, dtype=np.float32)
@@ -202,22 +463,12 @@ class AudioDspProcessor:
         self.sm_vocal = 0.0
         self.sm_high = 0.0
 
-        # Volume-invariant spectral flux histories
-        self.prev_kick_norm = np.zeros(max(1, int(np.sum(self.kick_mask))), dtype=np.float32)
-        self.prev_snare_norm = np.zeros(max(1, int(np.sum(self.snare_snap_mask))), dtype=np.float32)
-        self.prev_hat_norm = np.zeros(max(1, int(np.sum(self.hat_mask))), dtype=np.float32)
-        self.kick_flux_hist: Deque[float] = collections.deque([0.0] * 28, maxlen=28)
-        self.snare_flux_hist: Deque[float] = collections.deque([0.0] * 28, maxlen=28)
-        self.hat_flux_hist: Deque[float] = collections.deque([0.0] * 20, maxlen=20)
-
         # Onset flash states & counters
         self.beat_idx = 0
         self.snare_idx = 0
-        self.last_kick_ts = -10.0
-        self.last_snare_ts = -10.0
         self.kick_flash = 0.0
         self.snare_flash = 0.0
-        self.hat_spark = 0.0
+        self.hat_spark = self.ride_spark = self.crash_spark = 0.0
         self.beat_flash = 0.0
 
         # Drop / Energy build-up tracker
@@ -230,9 +481,10 @@ class AudioDspProcessor:
 
     def push_mono_samples(self, samples: np.ndarray) -> None:
         n_in = len(samples)
-        if n_in >= self.fft_size:
-            self.ring[:] = samples[-self.fft_size:]
-        elif n_in > 0:
+        self.pending_samples += n_in
+        if n_in >= len(self.ring):
+            self.ring[:] = samples[-len(self.ring):]
+        elif n_in:
             self.ring[:-n_in] = self.ring[n_in:]
             self.ring[-n_in:] = samples
 
@@ -253,142 +505,112 @@ class AudioDspProcessor:
         silence_color: str = "#1a1438",
         use_palette_colors: bool = True,
         device_label: str = "",
+        band_gains: Optional[List[float]] = None,
+        kick_gain: float = 1.0,
+        snare_gain: float = 1.0,
+        hat_gain: float = 1.0,
+        ride_gain: float = 1.0,
+        crash_gain: float = 1.0,
+        sub_kick: bool = True,
+        solo_band: int = -1,
     ) -> Tuple[Tuple[int, int, int], Dict[str, object]]:
         if self.last_sound_ts == 0.0:
             self.last_sound_ts = now
 
-        centroid_hue = 0.55
-        kick_decay = 0.62 + smoothing * 0.30
-        snare_decay = 0.56 + smoothing * 0.28
-
+        # Derive DSP time from captured samples, independent of OS callback jitter.
+        dt = self.pending_samples / self.sample_rate
+        self.pending_samples = 0
+        if dt <= 0:
+            dt = 0.01067 if self.last_step is None else max(0.001, now - self.last_step)
+        dt = min(dt, 0.1)
+        self.last_step = now
+        elapsed = dt * 48000 / 512
+        centroid_hue = 0.0
+        is_kick = is_snare = False
+        cymbal = None
+        nb = nm = nh = n808 = nv = 0.0
+        silent = True
         if has_audio:
-            spec = np.abs(np.fft.rfft(self.ring * self.window)) / (self.fft_size * 0.25)
+            self.last_sample = now
+            bands, mag = self.fast.measure(self.ring)
+            bass_bands, _ = self.low.measure(self.ring)
+            # The fast spectrum drives attacks. The longer window resolves
+            # sustained notes below 280 Hz without delaying the drum triggers.
+            fast_level = math.sqrt(float(np.dot(bands, bands)))
+            bands[:6] = bass_bands
+            level = math.sqrt(float(np.dot(bands, bands)))
+            self.reference = max(0.008, fast_level, level, self.reference * math.exp(-dt / 0.75))
+            silent = fast_level < 0.0012
+            if band_gains is not None:
+                bands *= band_gains
+            # A common reference prevents sidelobes from becoming full-scale bars.
+            scaled = np.maximum(0, bands / self.reference - 0.009)
+            shown = np.minimum(1, (scaled * (sensitivity / 1.35)) ** 0.65)
+            self.sm_bands += (shown - self.sm_bands) * (1 - (smoothing * 0.65) ** elapsed)
 
-            raw_b = float(np.sqrt(np.mean(spec[self.bass_mask] ** 2))) if np.any(self.bass_mask) else 0.0
-            raw_k = float(np.sqrt(np.mean(spec[self.kick_mask] ** 2))) if np.any(self.kick_mask) else 0.0
-            raw_808 = float(np.sqrt(np.mean(spec[self.sub808_mask] ** 2))) if np.any(self.sub808_mask) else 0.0
-            raw_m = float(np.sqrt(np.mean(spec[self.mid_mask] ** 2))) if np.any(self.mid_mask) else 0.0
-            raw_v = float(np.sqrt(np.mean(spec[self.vocal_mask] ** 2))) if np.any(self.vocal_mask) else 0.0
-            raw_h = float(np.sqrt(np.mean(spec[self.high_mask] ** 2))) if np.any(self.high_mask) else 0.0
-            raw_sn = float(np.sqrt(np.mean(spec[self.snare_snap_mask] ** 2))) if np.any(self.snare_snap_mask) else 0.0
-            raw_ht = float(np.sqrt(np.mean(spec[self.hat_mask] ** 2))) if np.any(self.hat_mask) else 0.0
+            def energy(values):
+                return math.sqrt(float(np.dot(values, values)))
 
-            # Fast-adapting AGC (recovers quickly on quiet verses & low Windows volume!)
-            self.peak_bass = max(raw_b, self.peak_bass * 0.986, 0.004)
-            self.peak_kick = max(raw_k, self.peak_kick * 0.988, 0.004)
-            self.peak_sub808 = max(raw_808, self.peak_sub808 * 0.987, 0.004)
-            self.peak_mid = max(raw_m, self.peak_mid * 0.986, 0.0035)
-            self.peak_vocal = max(raw_v, self.peak_vocal * 0.986, 0.0035)
-            self.peak_high = max(raw_h, self.peak_high * 0.986, 0.0025)
-            self.peak_snare = max(raw_sn, self.peak_snare * 0.988, 0.0025)
-            self.peak_hat = max(raw_ht, self.peak_hat * 0.986, 0.002)
+            def normalize(value):
+                return min(1.0, max(0.0, value / self.reference - 0.009) * sensitivity)
 
-            silent = (raw_b + raw_m + raw_h) < 0.0010
-            nb = 0.0 if silent else min(1.0, (raw_b / self.peak_bass) * sensitivity)
-            nk = 0.0 if silent else min(1.0, (raw_k / self.peak_kick) * sensitivity)
-            n808 = 0.0 if silent else min(1.0, (raw_808 / self.peak_sub808) * sensitivity)
-            nm = 0.0 if silent else min(1.0, (raw_m / self.peak_mid) * sensitivity)
-            nv = 0.0 if silent else min(1.0, (raw_v / self.peak_vocal) * sensitivity)
-            nh = 0.0 if silent else min(1.0, (raw_h / self.peak_high) * sensitivity)
-            nsn = 0.0 if silent else min(1.0, (raw_sn / self.peak_snare) * sensitivity)
-            nht = 0.0 if silent else min(1.0, (raw_ht / self.peak_hat) * sensitivity)
-
-            # Sensitivity-scaled adaptive onset multiplier (higher sensitivity catches softer hits)
-            thresh_mult = max(0.72, 1.48 - (sensitivity - 1.0) * 0.26)
-
-            # 1. Volume-invariant KICK onset detector (35..118 Hz)
-            kick_norm = spec[self.kick_mask] / max(self.peak_kick, 1e-4)
-            kick_flux = float(np.mean(np.maximum(0.0, kick_norm - self.prev_kick_norm)))
-            self.prev_kick_norm = kick_norm.copy()
-            self.kick_flux_hist.append(kick_flux)
-            kf_arr = np.fromiter(self.kick_flux_hist, dtype=np.float32)
-            kf_mean = float(np.mean(kf_arr))
-            kf_std = float(np.std(kf_arr))
-            is_kick = (
-                (not silent)
-                and kick_flux > max(0.075, kf_mean + max(0.05, thresh_mult * kf_std))
-                and nk > 0.24
-                and (now - self.last_kick_ts) > 0.145
+            nb = normalize(energy(bands[:5]))
+            n808 = normalize(energy(bands[:3]))
+            nm = normalize(energy(bands[5:11]))
+            nh = normalize(energy(bands[11:]))
+            nv = normalize(energy(mag[self.vocal_bins]))
+            # A sharp midrange attack can leak into the low FFT bins. Require
+            # enough bass relative to both the whole signal and adjacent notes.
+            kick_floor = max(0.12 * self.reference, 0.18 * fast_level,
+                             0.26 * energy(mag[self.upper_bass_bins]))
+            is_kick = self.kick.detect(mag[self.kick_bins], now, dt, self.reference,
+                                       sensitivity, kick_gain, kick_floor)
+            is_snare, cymbal = self.percussion.detect(
+                mag[self.snare_bins], mag[self.hat_bins], mag[self.snare_body], mag[self.snare_mid],
+                self.air_start, self.lower_end, self.kick, now, dt, self.reference, sensitivity, snare_gain,
+                {"hat": hat_gain, "ride": ride_gain, "crash": crash_gain},
             )
-            if is_kick:
-                self.last_kick_ts = now
-                self.beat_idx += 1
-                self.kick_flash = 1.0
-                self.beat_flash = 1.0
-            else:
-                self.kick_flash = max(0.0, self.kick_flash * kick_decay)
-                self.beat_flash = max(0.0, self.beat_flash * 0.80)
-
-            # 2. Volume-invariant SNARE / CLAP onset detector (1.7..5.5 kHz crack, non-kick)
-            sn_norm = spec[self.snare_snap_mask] / max(self.peak_snare, 1e-4)
-            sn_flux = float(np.mean(np.maximum(0.0, sn_norm - self.prev_snare_norm)))
-            self.prev_snare_norm = sn_norm.copy()
-            self.snare_flux_hist.append(sn_flux)
-            sf_arr = np.fromiter(self.snare_flux_hist, dtype=np.float32)
-            sf_mean = float(np.mean(sf_arr))
-            sf_std = float(np.std(sf_arr))
-            is_snare = (
-                (not silent)
-                and (not is_kick)
-                and (now - self.last_kick_ts) > 0.045
-                and sn_flux > max(0.085, sf_mean + max(0.055, thresh_mult * sf_std))
-                and nsn > 0.28
-                and (now - self.last_snare_ts) > 0.155
-            )
-            if is_snare:
-                self.last_snare_ts = now
-                self.snare_idx += 1
-                self.snare_flash = 1.0
-            else:
-                self.snare_flash = max(0.0, self.snare_flash * snare_decay)
-
-            # 3. Hi-Hat / Cymbal transient sparkle (6..14.5 kHz)
-            ht_norm = spec[self.hat_mask] / max(self.peak_hat, 1e-4)
-            ht_flux = float(np.mean(np.maximum(0.0, ht_norm - self.prev_hat_norm)))
-            self.prev_hat_norm = ht_norm.copy()
-            self.hat_flux_hist.append(ht_flux)
-            hf_mean = float(np.mean(self.hat_flux_hist))
-            if (not silent) and ht_flux > max(0.07, hf_mean * 1.45) and nht > 0.22:
-                self.hat_spark = min(1.0, max(self.hat_spark, 0.65 + 0.35 * nht))
-            else:
-                self.hat_spark = max(0.0, self.hat_spark * 0.68)
-
-            # 4. Drop / Energy Surge detector (fast energy vs ~2.5s rolling energy baseline)
-            e_now = 0.45 * nb + 0.35 * nm + 0.20 * nh
-            self.e_fast = self.e_fast * 0.86 + e_now * 0.14
-            self.e_slow = self.e_slow * 0.992 + e_now * 0.008
-            surge = max(0.0, min(1.0, (self.e_fast - self.e_slow * 1.08) * 3.2))
-            if (not silent) and (surge > 0.25 or (is_kick and self.e_fast > 0.68)):
-                self.drop_heat = min(1.0, max(self.drop_heat, surge, 0.85 if (is_kick and self.e_fast > 0.72) else 0.0))
-            else:
-                self.drop_heat = max(0.0, self.drop_heat * 0.985)
-
-            # Spectral centroid for timbre hue mode
-            spec_sum = float(np.sum(spec)) + 1e-6
-            centroid_hue = float(np.sum(spec * self.spec_freqs_norm) / spec_sum)
-
-            for bi, bm in enumerate(self.band_masks):
-                val = float(np.sqrt(np.mean(spec[bm] ** 2))) if np.any(bm) else 0.0
-                self.band_peaks[bi] = max(val, self.band_peaks[bi] * 0.986, 0.004)
-                norm_b = 0.0 if silent else min(1.0, (val / self.band_peaks[bi]) * sensitivity)
-                self.sm_bands[bi] = self.sm_bands[bi] * (smoothing * 0.65) + norm_b * (1.0 - smoothing * 0.65)
+            centroid_hue = float(np.dot(mag, self.centroid_weights)) / (float(mag.sum()) + 1e-6)
         else:
-            nb = nm = nh = n808 = nv = 0.0
-            self.sm_bands *= 0.82
-            self.kick_flash = max(0.0, self.kick_flash * kick_decay)
-            self.snare_flash = max(0.0, self.snare_flash * snare_decay)
-            self.hat_spark = max(0.0, self.hat_spark * 0.68)
-            self.beat_flash = max(0.0, self.beat_flash * 0.80)
-            self.drop_heat = max(0.0, self.drop_heat * 0.96)
+            self.percussion.pending = self.percussion.dense = self.percussion.layered = False
+            self.percussion.cymbals.age = None
+            self.sm_bands *= 0.82 ** elapsed
+            if self.last_sample is not None and now - self.last_sample > 0.12:
+                self.ring.fill(0)
+                self.kick.previous = None
+                self.percussion = _Percussion()
+                self.last_sample = None
 
-        # Fast attack, smooth decay envelopes for musical feel
-        atk = 0.22
-        dec = max(0.24, smoothing)
-        self.sm_bass = self.sm_bass * (atk if nb > self.sm_bass else dec) + nb * (1.0 - (atk if nb > self.sm_bass else dec))
-        self.sm_sub808 = self.sm_sub808 * (0.18 if n808 > self.sm_sub808 else max(0.32, smoothing * 0.95)) + n808 * (1.0 - (0.18 if n808 > self.sm_sub808 else max(0.32, smoothing * 0.95)))
-        self.sm_mid = self.sm_mid * (atk if nm > self.sm_mid else dec) + nm * (1.0 - (atk if nm > self.sm_mid else dec))
-        self.sm_vocal = self.sm_vocal * (0.28 if nv > self.sm_vocal else max(0.36, smoothing)) + nv * (1.0 - (0.28 if nv > self.sm_vocal else max(0.36, smoothing)))
-        self.sm_high = self.sm_high * (atk if nh > self.sm_high else dec) + nh * (1.0 - (atk if nh > self.sm_high else dec))
+        if is_kick:
+            self.beat_idx += 1
+        if is_snare:
+            self.snare_idx += 1
+        self.kick_flash = 1.0 if is_kick else self.kick_flash * (0.62 + smoothing * 0.30) ** elapsed
+        self.snare_flash = 1.0 if is_snare else self.snare_flash * (0.56 + smoothing * 0.28) ** elapsed
+        self.hat_spark = 1.0 if cymbal == "hat" else self.hat_spark * 0.68 ** elapsed
+        self.ride_spark = 1.0 if cymbal == "ride" else self.ride_spark * 0.84 ** elapsed
+        self.crash_spark = 1.0 if cymbal == "crash" else self.crash_spark * 0.93 ** elapsed
+        self.beat_flash = 1.0 if is_kick else self.beat_flash * 0.8 ** elapsed
+
+        # A drop needs sustained context, not a single sound at startup.
+        intensity = 0.45 * nb + 0.35 * nm + 0.20 * nh
+        self.e_fast += (intensity - self.e_fast) * (1 - math.exp(-dt / 0.075))
+        self.e_slow += (intensity - self.e_slow) * (1 - math.exp(-dt / 1.6))
+        surge = max(0.0, (self.e_fast - self.e_slow * 1.2) * 2.5)
+        if not silent and self.e_slow > 0.08 and is_kick and surge > 0.25:
+            self.drop_heat = min(1.0, max(self.drop_heat, surge))
+        else:
+            self.drop_heat *= math.exp(-dt / 0.55)
+
+        def envelope(old, target):
+            retain = 0.20 if target > old else max(0.24, smoothing)
+            return target + (old - target) * retain ** elapsed
+
+        self.sm_bass = envelope(self.sm_bass, nb)
+        self.sm_sub808 = envelope(self.sm_sub808, n808)
+        self.sm_mid = envelope(self.sm_mid, nm)
+        self.sm_vocal = envelope(self.sm_vocal, nv)
+        self.sm_high = envelope(self.sm_high, nh)
 
         if (nb + nm + nh) > 0.05:
             self.last_sound_ts = now
@@ -411,13 +633,16 @@ class AudioDspProcessor:
 
         sharp_mode = react_mode in ("kick_only", "kick_snare", "party_strobe", "drop_rush", "kick_invert")
 
-        if is_long_silence:
+        if 0 <= solo_band < 16:
+            color = c_b if solo_band < 5 else c_m if solo_band < 11 else c_h
+            tr, tg, tb = (channel * self.sm_bands[solo_band] for channel in color)
+        elif is_long_silence:
             sc = hex_to_rgb(silence_color)
             breath = 0.72 + 0.28 * float(np.sin(now * 1.05))
             amp = max(min_floor, 0.26) * breath
             tr, tg, tb = sc[0] * amp, sc[1] * amp, sc[2] * amp
         elif react_mode == "kick_only":
-            # Pure Kick Drum Trigger (35-118 Hz): ignores vocals/hats, razor-sharp flash ONLY on kicks!
+            # Use the onset envelope instead of sustained bass energy.
             base_col = c_b if use_palette_colors else BEAT_CYCLE_COLORS[self.beat_idx % len(BEAT_CYCLE_COLORS)]
             # Subtle crisp highlight on the leading edge of a hard kick
             edge = max(0.0, (kf - 0.72) / 0.28) * 0.26
@@ -438,6 +663,8 @@ class AudioDspProcessor:
             tr, tg, tb = col[0] * amp, col[1] * amp, col[2] * amp
         elif react_mode == "sub_808":
             # Deep 808 Sub-Bass Molten Pulse (24-92 Hz sustained rumble + kick crest)
+            if not sub_kick:
+                kf = 0.0
             sub_e = min(1.0, (self.sm_sub808 ** 1.35) * 1.08)
             col = lerp_rgb(c_b, c_m, min(0.55, sub_e * 0.45 + kf * 0.25))
             amp = max(min_floor * 0.7, min(1.0, sub_e * 0.88 + kf * 0.28))
@@ -465,8 +692,10 @@ class AudioDspProcessor:
         elif react_mode == "vocal_spark":
             # Smooth vocals/melody glow + crisp hi-hat/cymbal glints on top
             mel_col = lerp_rgb(c_m, c_b, min(0.45, self.sm_bass * 0.35))
+            mel_col = lerp_rgb(mel_col, lerp_rgb(c_m, c_h, 0.55), self.ride_spark)
             col = lerp_rgb(mel_col, c_h, min(1.0, hs * 0.92))
-            amp = max(min_floor, min(1.0, 0.16 + 0.64 * self.sm_vocal + 0.36 * hs))
+            col = lerp_rgb(col, (255, 255, 255), self.crash_spark * 0.78)
+            amp = max(min_floor, min(1.0, 0.16 + 0.64 * self.sm_vocal + max(0.36 * hs, 0.50 * self.ride_spark, 0.78 * self.crash_spark)))
             tr, tg, tb = col[0] * amp, col[1] * amp, col[2] * amp
         elif react_mode == "beat_cycle":
             c = (c_b, c_m, c_h)[self.beat_idx % 3] if use_palette_colors else BEAT_CYCLE_COLORS[self.beat_idx % len(BEAT_CYCLE_COLORS)]
@@ -531,6 +760,7 @@ class AudioDspProcessor:
         b = int(round(max(0.0, min(255.0, float(self.cur_rgb[2])))))
 
         telemetry: Dict[str, object] = {
+            "sub": round(self.sm_sub808, 3),
             "bass": round(self.sm_bass, 3),
             "mid": round(self.sm_mid, 3),
             "high": round(self.sm_high, 3),
@@ -539,6 +769,8 @@ class AudioDspProcessor:
             "kick": round(self.kick_flash, 3),
             "snare": round(self.snare_flash, 3),
             "hat": round(self.hat_spark, 3),
+            "ride": round(self.ride_spark, 3),
+            "crash": round(self.crash_spark, 3),
             "drop": round(self.drop_heat, 3),
             "bands": [round(float(x), 3) for x in self.sm_bands],
             "device": device_label,
@@ -568,11 +800,17 @@ class AudioSyncEngine:
         self.silence_return: bool = True
         self.silence_color: str = "#1a1438"
         self.use_palette_colors: bool = True
+        self.band_gains = [1.0] * 16
+        self.kick_gain = self.snare_gain = self.hat_gain = 1.0
+        self.ride_gain = self.crash_gain = 1.0
+        self.sub_kick = True
+        self.solo_band = -1
 
         self.last_error: str = ""
         self._active_device_name: str = ""
         self._cached_devices: List[dict] = []
         self.telemetry: Dict[str, object] = {
+            "sub": 0.0,
             "bass": 0.0,
             "mid": 0.0,
             "high": 0.0,
@@ -581,6 +819,8 @@ class AudioSyncEngine:
             "kick": 0.0,
             "snare": 0.0,
             "hat": 0.0,
+            "ride": 0.0,
+            "crash": 0.0,
             "drop": 0.0,
             "bands": [0.0] * 16,
             "device": "",
@@ -655,6 +895,17 @@ class AudioSyncEngine:
                 self.custom_mid = str(kwargs["custom_mid"])
             if "custom_high" in kwargs:
                 self.custom_high = str(kwargs["custom_high"])
+            gains = kwargs.get("band_gains")
+            if isinstance(gains, list) and len(gains) == 16:
+                self.band_gains = [max(0.0, min(2.0, float(x))) for x in gains]
+            for field in ("kick_gain", "snare_gain", "hat_gain", "ride_gain", "crash_gain"):
+                if field in kwargs:
+                    setattr(self, field, max(0.0, min(2.0, float(kwargs[field]))))
+            if "sub_kick" in kwargs:
+                self.sub_kick = bool(kwargs["sub_kick"])
+            if "solo_band" in kwargs:
+                band = int(kwargs["solo_band"])
+                self.solo_band = band if 0 <= band < 16 else -1
             if "sensitivity" in kwargs:
                 self.sensitivity = max(0.2, min(3.5, float(kwargs["sensitivity"])))
             if "smoothing" in kwargs:
@@ -685,6 +936,14 @@ class AudioSyncEngine:
                 "custom_bass": self.custom_bass,
                 "custom_mid": self.custom_mid,
                 "custom_high": self.custom_high,
+                "band_gains": self.band_gains.copy(),
+                "kick_gain": self.kick_gain,
+                "snare_gain": self.snare_gain,
+                "hat_gain": self.hat_gain,
+                "ride_gain": self.ride_gain,
+                "crash_gain": self.crash_gain,
+                "sub_kick": self.sub_kick,
+                "solo_band": self.solo_band,
                 "sensitivity": self.sensitivity,
                 "smoothing": self.smoothing,
                 "min_floor": self.min_floor,
@@ -708,8 +967,10 @@ class AudioSyncEngine:
     def stop(self) -> None:
         with self._lock:
             was_running = self._running
+            self.solo_band = -1
             self._running = False
             self.telemetry = {
+                "sub": 0.0,
                 "bass": 0.0,
                 "mid": 0.0,
                 "high": 0.0,
@@ -718,6 +979,8 @@ class AudioSyncEngine:
                 "kick": 0.0,
                 "snare": 0.0,
                 "hat": 0.0,
+                "ride": 0.0,
+                "crash": 0.0,
                 "drop": 0.0,
                 "bands": [0.0] * 16,
                 "device": self._active_device_name,
@@ -839,9 +1102,8 @@ class AudioSyncEngine:
                 dev_label = _clean_device_label(str(dev["name"]), is_lb)
                 channels = max(1, min(2, int(dev["maxInputChannels"])))
                 rate = int(dev["defaultSampleRate"])
-                chunk = 512      # ~10.6 ms low-latency hop!
-                fft_size = 2048  # 23.4 Hz bin resolution for crisp kick/sub-bass!
-                dsp = AudioDspProcessor(sample_rate=rate, fft_size=fft_size)
+                chunk = max(128, round(rate * 512 / 48000))
+                dsp = AudioDspProcessor(sample_rate=rate)
                 initial_winmm = _winmm_default_output_prefix()
 
                 with self._lock:
@@ -905,6 +1167,10 @@ class AudioSyncEngine:
                                 chunks_raw.append(pcm_buf.popleft())
 
                     with self._lock:
+                        gains = self.band_gains
+                        ride_gain, crash_gain = self.ride_gain, self.crash_gain
+                        kick_gain, snare_gain, hat_gain = self.kick_gain, self.snare_gain, self.hat_gain
+                        sub_kick, solo_band = self.sub_kick, self.solo_band
                         sens = self.sensitivity
                         smooth = self.smoothing
                         floor = self.min_floor
@@ -919,29 +1185,25 @@ class AudioSyncEngine:
 
                     now = time.monotonic()
 
-                    if chunks_raw:
-                        for raw_b in chunks_raw:
-                            s = np.frombuffer(raw_b, dtype=np.int16).astype(np.float32) / 32768.0
+                    # Preserve every onset even when callbacks arrive in a batch.
+                    for index, raw_b in enumerate(chunks_raw or [b""]):
+                        if raw_b:
+                            samples = np.frombuffer(raw_b, dtype=np.int16).astype(np.float32) / 32768.0
                             if channels > 1:
-                                s = s.reshape(-1, channels).mean(axis=1)
-                            dsp.push_mono_samples(s)
-
-                    (r, g, b), telem = dsp.step(
-                        has_audio=bool(chunks_raw),
-                        now=now,
-                        react_mode=react_mode,
-                        palette_id=pal_id,
-                        custom_bass=cb_hex,
-                        custom_mid=cm_hex,
-                        custom_high=ch_hex,
-                        sensitivity=sens,
-                        smoothing=smooth,
-                        min_floor=floor,
-                        silence_return=sil_ret,
-                        silence_color=sil_col,
-                        use_palette_colors=use_pal,
-                        device_label=dev_label,
-                    )
+                                samples = samples.reshape(-1, channels).mean(axis=1)
+                            dsp.push_mono_samples(samples)
+                        timestamp = now - max(0, len(chunks_raw) - index - 1) * chunk / rate
+                        (r, g, b), telem = dsp.step(
+                            has_audio=bool(raw_b), now=timestamp,
+                            react_mode=react_mode, palette_id=pal_id,
+                            custom_bass=cb_hex, custom_mid=cm_hex, custom_high=ch_hex,
+                            sensitivity=sens, smoothing=smooth, min_floor=floor,
+                            silence_return=sil_ret, silence_color=sil_col,
+                            use_palette_colors=use_pal, device_label=dev_label,
+                            band_gains=gains, kick_gain=kick_gain, snare_gain=snare_gain,
+                            hat_gain=hat_gain, ride_gain=ride_gain, crash_gain=crash_gain,
+                            sub_kick=sub_kick, solo_band=solo_band,
+                        )
 
                     with self._lock:
                         self.telemetry = telem

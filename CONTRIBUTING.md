@@ -26,6 +26,12 @@ python pc\tests\test_core.py
 3. Из профиля Windows владельца ключа выполните `.\pc\build_exe.ps1 -Sign`. Сборка использует контейнер RSA `leeeed.windows.releases.v1` текущего пользователя и сверяет его с `pc/release-public.xml`. Храните резервную копию ключа в защищённом месте. Обычная сборка без `-Sign` подходит для разработки.
 4. Создайте черновик GitHub Release с тегом `v4.3.1` для версии `4.3.1`. Приложите `pc/dist/leeeed.exe` и `pc/dist/leeeed.exe.sig` из одной сборки, заполните описание и опубликуйте как последний стабильный выпуск. Подпись охватывает версию и SHA-256 всего EXE. Изменение файла после сборки делает подпись недействительной.
 
+## Выпуск обновления для Android
+
+Повышайте `versionCode` и обновляйте `versionName` в `android/app/build.gradle.kts`. Для установки поверх старых APK с GitHub нужен тот же сертификат. На машине издателя из каталога `android` выполните `gradle -PleeeedUseExistingApkCertificate=true :app:testReleaseUnitTest :app:assembleRelease`. Этот параметр подключает исторический сертификат Android Debug для подписи сборки release с отключённой отладкой. Обычная сборка release остаётся неподписанной.
+
+Проверьте `app/build/outputs/apk/release/app-release.apk` командой `apksigner verify --print-certs`. SHA-256 сертификата опубликованного APK из v4.1.0 — `90bb31149174211548a1e6cadfd03c3014759282ba105f31cb3a7ea2c47a856d`. Убедитесь, что сертификат совпадает, пакет называется `com.luminaled.app`, а `aapt dump badging` не показывает `application-debuggable`. Загрузите APK под именем `leeeed.apk`.
+
 ## Добавление нового BLE LED-протокола
 
 1. Добавьте UUID сервисов/характеристик и префиксы имён в `pc/lumina/protocol.py` (и при возможности зеркально в `android/app/src/main/java/com/luminaled/app/BleProtocol.kt`).

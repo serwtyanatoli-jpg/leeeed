@@ -1887,6 +1887,37 @@ input[type="checkbox"]:not(.switch input) {
   border: 1px solid var(--border);
 }
 
+.spectrum-toolbar, .band-editor {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.spectrum-toolbar { margin-bottom: 8px; }
+.band-editor { margin-top: 12px; }
+.band-editor input { flex: 1 1 90px; min-width: 64px; }
+.band-editor output, #drum-panel output { min-width: 42px; text-align: right; }
+#band-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 14px currentColor;
+}
+#band-solo[aria-pressed="true"] { color: var(--bg); background: var(--text); }
+#drum-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#drum-panel .slider-row > label { min-width: 60px; }
+#drum-settings { flex-shrink: 0; }
 .spectrum-bars {
   display: grid;
   grid-template-columns: repeat(16, minmax(0, 1fr));
@@ -1905,6 +1936,10 @@ input[type="checkbox"]:not(.switch input) {
 
 .spec-col {
   position: relative;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  min-width: 0;
   height: 100%;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.032);
@@ -1912,6 +1947,9 @@ input[type="checkbox"]:not(.switch input) {
   align-items: flex-end;
   overflow: hidden;
 }
+.spec-col:hover, .spec-col:focus-visible { background: rgba(255,255,255,.13); }
+.spec-col[aria-pressed="true"] { outline: 1px solid var(--text); outline-offset: 1px; }
+.spec-col[aria-pressed="true"] .spec-bar-fill { background: var(--text); }
 
 .spec-bar-fill {
   width: 100%;
@@ -1939,12 +1977,12 @@ input[type="checkbox"]:not(.switch input) {
 
 .spectrum-bands-labels {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(16, 1fr);
+  gap: 7px;
   margin-top: 8px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--muted);
+  color: var(--text-2);
   text-align: center;
 }
 
@@ -1975,7 +2013,7 @@ input[type="checkbox"]:not(.switch input) {
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.04);
   color: var(--muted);
-  transition: all 0.08s ease;
+  transition: transform 0.08s ease;
 }
 
 .beat-pill.hit {
@@ -1989,6 +2027,24 @@ input[type="checkbox"]:not(.switch input) {
 .beat-pill.snare-pill.hit {
   background: #00d2ff;
   box-shadow: 0 0 16px rgba(0, 210, 255, 0.85);
+}
+#sub-pill.hit { background: #7247e8; box-shadow: 0 0 14px #7247e873; }
+#ride-pill.hit { background: #45e6bb; color: var(--bg); box-shadow: 0 0 14px #45e6bb66; }
+#crash-pill.hit { background: #ff7ec6; color: var(--bg); box-shadow: 0 0 14px #ff7ec666; }
+#hat-pill.hit { background: #fbbf5a; color: var(--bg); box-shadow: 0 0 14px #fbbf5a66; }
+@media (max-width: 720px) {
+  .spectrum-bars, .spectrum-bands-labels { gap: 3px; }
+  .spectrum-bands-labels { grid-template-columns: repeat(8, 1fr); text-align: left; }
+  .spectrum-bands-labels span:nth-child(even) { display: none; }
+  .spectrum-toolbar .audio-hit-pills {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 5px 2px;
+  }
+  .spectrum-toolbar .beat-pill { padding: 3px 4px; letter-spacing: 0; font-size: clamp(9px, 2.45vw, 10px); }
+  .spectrum-footer { flex-wrap: wrap; }
+  #drum-settings { padding-inline: 0; }
 }
 
 .beat-pill.drop-pill.hit {

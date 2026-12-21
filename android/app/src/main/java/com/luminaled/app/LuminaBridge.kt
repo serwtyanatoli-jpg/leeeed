@@ -91,8 +91,7 @@ class LuminaBridge(
 
     @JavascriptInterface
     fun configure_audio(jsonObj: String): String {
-        ctrl.audio.configure(JSONObject(jsonObj))
-        return ctrl.audio.getConfigJson().toString()
+        return ctrl.configureAudio(JSONObject(jsonObj)).toString()
     }
 
     @JavascriptInterface fun start_circadian(): String = ctrl.startCircadian().toString()

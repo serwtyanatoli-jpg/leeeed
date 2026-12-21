@@ -75,7 +75,25 @@ class AndroidLuminaController(private val ctx: Context) {
 
     init {
         loadPrefs()
+        prefs.getString("audio_config", null)?.let { raw ->
+            runCatching { audio.configure(JSONObject(raw)) }
+        }
         startAutomationThread()
+    }
+
+    fun configureAudio(config: JSONObject): JSONObject {
+        audio.configure(config)
+        val result = audio.getConfigJson()
+        if (!config.has("solo_band") || config.length() > 1) {
+            val saved = JSONObject()
+            for (key in result.keys()) {
+                if (key !in setOf("running", "telemetry", "last_error", "solo_band", "palettes")) {
+                    saved.put(key, result.get(key))
+                }
+            }
+            prefs.edit().putString("audio_config", saved.toString()).apply()
+        }
+        return result
     }
 
     private fun loadDefaultScenes(): JSONArray {
@@ -721,7 +739,7 @@ class AndroidLuminaController(private val ctx: Context) {
         }
         return JSONObject().apply {
             put("app", "leeeed")
-            put("version", "4.2.1")
+            put("version", BuildConfig.VERSION_NAME)
             put("power", power)
             put("mode", mode)
             put("brightness", brightness)

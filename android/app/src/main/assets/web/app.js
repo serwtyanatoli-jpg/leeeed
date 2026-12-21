@@ -32,7 +32,7 @@
         ms.textContent = "Цифровой захват с колонки / BT без микрофона или с микрофона";
       } else {
         mh.textContent = "Студийная цветомузыка ПК";
-        ms.textContent = "10.6 мс WASAPI Loopback · колонки, Bluetooth и наушники без микрофона";
+        ms.textContent = "16 полос · раздельный анализ саб-баса и ударных · WASAPI";
       }
     }
   }
@@ -413,6 +413,7 @@
     if (pagesEl) pagesEl.scrollTop = 0;
     hideTooltip();
     if (lastTickObj) applyLiveTick(lastTickObj);
+    if (tab !== "music" && selectedBand >= 0) selectBand(-1);
     if (tab === "device") refreshBleLog(true);
     if (tab === "ambilight" && $("ambi-monitor") && $("ambi-monitor").options.length === 0) {
       refreshMonitors();
@@ -1310,7 +1311,77 @@
   });
 
   // ==================== 16-BAND SPECTRUM WITH PEAK-HOLD CAPS ====================
+  const bandEdges = [24, 44, 64, 92, 130, 190, 280, 410, 600, 900, 1350, 2000, 3000, 4500, 6500, 9600, 14800];
+  const drumChannels = ["kick", "snare", "hat", "ride", "crash"];
+  let bandGains = new Array(16).fill(1);
+  let selectedBand = -1;
+  let soloBand = -1;
   const specFills = [];
+
+  function bandLabel(index) {
+    return `${bandEdges[index]}–${bandEdges[index + 1]} Гц`;
+  }
+
+  function displayRange(index) {
+    $("spectrum-range").textContent = index < 0 ? "Выберите полосу для настройки" : bandLabel(index);
+  }
+
+  function setSolo(index) {
+    if (soloBand !== index) {
+      soloBand = index;
+      Bridge.call("configure_audio", { solo_band: index });
+    }
+    $("band-solo").setAttribute("aria-pressed", String(index >= 0));
+    $("band-solo").textContent = index >= 0 ? "Вернуть микс" : "На ленту";
+  }
+
+  function selectBand(index) {
+    selectedBand = index;
+    displayRange(index);
+    $("band-editor").classList.toggle("hidden", index < 0);
+    specFills.forEach((fill, i) => fill.parentNode.setAttribute("aria-pressed", String(i === index)));
+    if (soloBand >= 0) setSolo(index);
+    if (index < 0) return;
+    $("band-name").textContent = bandLabel(index);
+    $("band-gain").value = bandGains[index];
+    syncSliderFill($("band-gain"));
+    $("band-value").textContent = Math.round(bandGains[index] * 100) + "%";
+  }
+
+  function loadEqualizer(config) {
+    selectBand(-1);
+    bandGains = config.band_gains?.length === 16 ? config.band_gains.slice() : new Array(16).fill(1);
+    $("sub-kick").checked = config.sub_kick !== false;
+    drumChannels.forEach(channel => {
+      const gain = config[channel + "_gain"] ?? 1;
+      $(channel + "-gain").value = gain;
+      $(channel + "-value").textContent = Math.round(gain * 100) + "%";
+    });
+  }
+
+  $("band-gain").oninput = () => {
+    if (selectedBand < 0) return;
+    bandGains[selectedBand] = Number($("band-gain").value);
+    $("band-value").textContent = Math.round(bandGains[selectedBand] * 100) + "%";
+    pushAudioConfig();
+  };
+  $("band-close").onclick = () => selectBand(-1);
+  $("band-solo").onclick = () => setSolo(soloBand < 0 ? selectedBand : -1);
+  $("sub-kick").onchange = pushAudioConfig;
+  $("drum-settings").onclick = () => {
+    const hidden = $("drum-panel").classList.toggle("hidden");
+    $("drum-settings").setAttribute("aria-expanded", String(!hidden));
+  };
+  drumChannels.forEach(channel => {
+    $(channel + "-gain").oninput = e => {
+      $(channel + "-value").textContent = Math.round(e.target.value * 100) + "%";
+      pushAudioConfig();
+    };
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && soloBand >= 0) setSolo(-1);
+  });
+
   const specPeaks = [];
   function buildSpectrumBars() {
     const box = $("spectrum-bars");
@@ -1318,8 +1389,18 @@
     specFills.length = 0;
     specPeaks.length = 0;
     for (let i = 0; i < 16; i++) {
-      const col = document.createElement("div");
+      const col = document.createElement("button");
       col.className = "spec-col";
+      col.type = "button";
+      col.setAttribute("aria-label", bandLabel(i));
+      col.setAttribute("aria-pressed", "false");
+      col.onmouseenter = col.onfocus = () => displayRange(i);
+      col.onmouseleave = col.onblur = () => displayRange(selectedBand);
+      col.onclick = () => selectBand(selectedBand === i ? -1 : i);
+      const label = document.createElement("span");
+      const center = Math.round(Math.sqrt(bandEdges[i] * bandEdges[i + 1]));
+      label.textContent = center < 1000 ? center : (center / 1000).toFixed(1) + "k";
+      $("spectrum-labels").appendChild(label);
       const fill = document.createElement("div");
       fill.className = "spec-bar-fill";
       const peak = document.createElement("div");
@@ -1344,13 +1425,14 @@
     drop_rush: "Отслеживает динамику трека: спокойное свечение на куплетах и взрыв ярких вспышек на припевах и дропах.",
     beat_cycle: "Меняет цвет палитры (или радуги) чётко на каждый удар ритма.",
     freq_flow: "Чистое разделение Баса, Средних и Верхов без грязного смешивания оттенков.",
-    vocal_spark: "Плавное свечение под вокал, гитару и мелодию (Средние) + резкие искры цвета Верха на хай-хэтах.",
+    vocal_spark: "Вокал задаёт фон. Хэт даёт короткую искру, райд — более длинный цветовой акцент, а крэш — яркую вспышку с плавным затуханием.",
     party_strobe: "Энергичный рейв-стробоскоп: жёсткие вспышки на бочку и резкие высокие частоты.",
     spectrum_hue: "Оттенок плавно перетекает по тембру трека: тёплый глубокий на басах, яркий холодный на верхах.",
     energy_glow: "Мягкое, спокойное дыхание без резких вспышек — для чилла, Lo-Fi и фоновой работы.",
   };
 
   function updateAudioModeDesc(mode) {
+    $("sub-kick-row").classList.toggle("hidden", mode !== "sub_808");
     const el = $("audio-mode-desc");
     if (el) el.textContent = AUDIO_MODE_DESCRIPTIONS[mode] || AUDIO_MODE_DESCRIPTIONS.bass_punch;
   }
@@ -1397,6 +1479,13 @@
       palette_id: pal,
       reaction_mode: activeAudioReaction,
       source_mode: activeAndroidAudioSrc,
+      band_gains: bandGains.slice(),
+      kick_gain: Number($("kick-gain").value),
+      snare_gain: Number($("snare-gain").value),
+      hat_gain: Number($("hat-gain").value),
+      ride_gain: Number($("ride-gain").value),
+      crash_gain: Number($("crash-gain").value),
+      sub_kick: $("sub-kick").checked,
       sensitivity: parseFloat($("audio-sens").value),
       smoothing: parseFloat($("audio-smooth").value),
       min_floor: parseFloat($("audio-floor").value),
@@ -1412,12 +1501,16 @@
       const idx = parseInt($("audio-device-select")?.value || "-1", 10);
       cfg.device_index = idx < 0 ? null : idx;
     }
+    if (appState?.audio) Object.assign(appState.audio, cfg);
     Bridge.call("configure_audio", cfg);
   }
 
   $("btn-toggle-audio").addEventListener("click", () => Bridge.call("toggle_audio"));
   $("btn-refresh-audio")?.addEventListener("click", async () => { await refreshAudioDevices(); showToast("Список колонок и микрофонов обновлён"); });
-  $("audio-device-select")?.addEventListener("change", pushAudioConfig);
+  $("audio-device-select")?.addEventListener("change", () => {
+    setSolo(-1);
+    pushAudioConfig();
+  });
   $("audio-palette-select").addEventListener("change", pushAudioConfig);
   $("audio-silence-ret").addEventListener("change", pushAudioConfig);
   $("audio-use-palette")?.addEventListener("change", pushAudioConfig);
@@ -1425,6 +1518,7 @@
   ["audio-c-bass", "audio-c-mid", "audio-c-high"].forEach((id) => $(id).addEventListener("input", pushAudioConfig));
   document.querySelectorAll("#audio-reaction-seg .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      selectBand(-1);
       activeAudioReaction = btn.dataset.react;
       document.querySelectorAll("#audio-reaction-seg .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
       updateAudioModeDesc(activeAudioReaction);
@@ -1433,6 +1527,7 @@
   });
   document.querySelectorAll("#android-audio-src-seg .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      setSolo(-1);
       activeAndroidAudioSrc = btn.dataset.asrc;
       document.querySelectorAll("#android-audio-src-seg .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
       pushAudioConfig();
@@ -1444,6 +1539,7 @@
   $("audio-floor").addEventListener("input", (e) => { $("audio-floor-val").textContent = Math.round(parseFloat(e.target.value) * 100) + "%"; pushAudioConfig(); });
   $("audio-delay")?.addEventListener("input", (e) => { $("audio-delay-val").textContent = e.target.value + " мс"; pushAudioConfig(); });
   $("btn-audio-reset")?.addEventListener("click", () => {
+    loadEqualizer({});
     $("audio-sens").value = "1.35"; $("audio-sens-val").textContent = "1.35×";
     $("audio-smooth").value = "0.42"; $("audio-smooth-val").textContent = "42%";
     $("audio-floor").value = "0.08"; $("audio-floor-val").textContent = "8%";
@@ -2717,11 +2813,26 @@
       for (let i = 0; i < 16; i++) liveAudioBands[i] = fb[Math.min(2, Math.floor((i / 16) * 3))];
     }
     if (pageMusicEl?.classList.contains("active")) {
+      $("band-solo").disabled = !tick.audio_running;
+      if (!tick.audio_running && soloBand >= 0) setSolo(-1);
+      $("sub-pill").classList.toggle("hit", (t.sub || 0) > 0.32);
+      $("hat-pill").classList.toggle("hit", (t.hat || 0) > 0.25);
+      $("ride-pill").classList.toggle("hit", (t.ride || 0) > 0.30);
+      $("crash-pill").classList.toggle("hit", (t.crash || 0) > 0.36);
+      if (selectedBand >= 0) {
+        const color = selectedBand < 5 ? "bass" : selectedBand < 11 ? "mid" : "high";
+        const palette = appState?.audio?.palettes?.[$("audio-palette-select").value];
+        const tint = palette?.[color] || $("audio-c-" + color).value;
+        const swatch = $("band-swatch");
+        swatch.style.backgroundColor = tint;
+        swatch.style.color = tint;
+        swatch.style.opacity = String(Math.max(0.1, liveAudioBands[selectedBand]));
+      }
       const kickVal = t.kick ?? t.beat ?? 0;
       const snareVal = t.snare ?? 0;
       const dropVal = t.drop ?? 0;
-      $("kick-pill")?.classList.toggle("hit", kickVal > 0.42);
-      $("snare-pill")?.classList.toggle("hit", snareVal > 0.42);
+      $("kick-pill")?.classList.toggle("hit", kickVal > 0.14);
+      $("snare-pill")?.classList.toggle("hit", snareVal > 0.10);
       $("drop-pill")?.classList.toggle("hit", dropVal > 0.35);
       if (t.device) setTextCached("audio-active-dev", "Источник: " + t.device);
       setTextCached("btn-toggle-audio", tick.audio_running ? "Остановить" : "Запустить");
@@ -2934,6 +3045,7 @@
     if (st.alice) renderAliceConfig(st.alice);
 
     if (st.audio) {
+      loadEqualizer(st.audio);
       $("audio-palette-select").value = st.audio.palette_id || "new_year";
       $("custom-audio-colors").classList.toggle("hidden", st.audio.palette_id !== "custom");
       activeAudioReaction = st.audio.reaction_mode || "bass_punch";
@@ -3130,6 +3242,9 @@
         let pollTimer = null;
         const nextPollDelay = () => {
           const dynamic = liveMode === "audio" || liveMode === "scene" || liveMode === "ambilight" || liveMode === "weather" || liveMode === "reactive";
+          if (liveMode === "audio" && pageMusicEl?.classList.contains("active")) {
+            return isBrowserRemote() || useWifiRemote ? 70 : 33;
+          }
           if (isAndroid) {
             if (useWifiRemote) return dynamic ? 150 : 320;
             return dynamic ? 105 : 240;

@@ -194,6 +194,240 @@ def test_audio_dsp_12_modes_and_kick_snare():
             now += hop / sr
 
 
+def test_spectrum_and_sub_isolation():
+    from lumina.audio_sync import BAND_EDGES
+
+    for rate in (44100, 48000, 96000):
+        hop = 512
+        for index, (lo, hi) in enumerate(zip(BAND_EDGES, BAND_EDGES[1:])):
+            dsp = AudioDspProcessor(rate)
+            frequency = (lo + hi) / 2
+            t = np.arange(int(rate * 0.4)) / rate
+            signal = 0.3 * np.sin(2 * np.pi * frequency * t)
+            for start in range(0, len(signal) - hop, hop):
+                dsp.push_mono_samples(signal[start:start + hop])
+                _, tick = dsp.step(True, 1 + start / rate)
+            assert np.argmax(tick["bands"]) == index, (rate, frequency, tick["bands"])
+            assert max(tick["bands"]) > 0.75
+            assert sum(value > 0.8 for value in tick["bands"]) <= 2
+
+        for amp in (0.045, 0.45):
+            levels = {}
+            for frequency in (32, 50, 80, 110, 150, 220):
+                dsp = AudioDspProcessor(rate)
+                peaks = []
+                for i in range(-10, int(rate * 1.3 / hop)):
+                    t = (np.arange(hop) + i * hop) / rate
+                    signal = amp * np.sin(2 * np.pi * frequency * t) * np.clip(t / 0.1, 0, 1)
+                    dsp.push_mono_samples(signal)
+                    rgb, tick = dsp.step(True, 1 + t[0], react_mode="sub_808", min_floor=0)
+                    if t[0] > 0.30:
+                        assert tick["kick"] < 0.1, (rate, frequency, tick)
+                    if t[0] > 0.70:
+                        peaks.append(max(rgb))
+                        if frequency < 92:
+                            assert tick["sub"] > 0.8, (rate, frequency, tick["sub"])
+                        else:
+                            assert tick["sub"] < 0.1, (rate, frequency, tick["sub"])
+                levels[frequency] = np.mean(peaks)
+            assert levels[50] > 140
+            assert levels[110] < levels[50] * 0.5
+            assert max(levels[150], levels[220]) < levels[50] * 0.15
+
+        # A continuous sweep must move across the low bands without gaps or jumps.
+        t = np.arange(rate * 4) / rate
+        sweep = 0.4 * np.sin(2 * np.pi * (20 * t + 0.5 * (230 / 4) * t ** 2))
+        dsp = AudioDspProcessor(rate)
+        winners = []
+        for start in range(0, len(sweep) - hop, hop):
+            dsp.push_mono_samples(sweep[start:start + hop])
+            _, tick = dsp.step(True, 1 + start / rate)
+            if start / rate > 0.2:
+                winners.append(int(np.argmax(tick["bands"])))
+        assert sorted(set(winners)) == list(range(6)), (rate, set(winners))
+        assert np.all(np.diff(winners) >= 0)
+
+
+def test_snare_click_and_simultaneous_hat():
+    # The same bright snare, with or without a simultaneous high hat.
+    for rate in (44100, 48000, 96000):
+        hop = round(rate * 512 / 48000)
+        for add_hat in (False, True):
+            dsp = AudioDspProcessor(rate)
+            hits = {"snare": 0, "hat": 0}
+            for i in range(24):
+                t = np.maximum(0, ((i - 5) * hop + np.arange(hop)) / rate)
+                signal = 0.45 * np.sin(2 * np.pi * 3200 * t) + 0.16 * np.sin(2 * np.pi * 7200 * t)
+                if add_hat:
+                    signal += 0.16 * np.sin(2 * np.pi * 12000 * t)
+                dsp.push_mono_samples(signal * np.exp(-50 * t))
+                _, tick = dsp.step(True, 1 + i * hop / rate)
+                for key in hits:
+                    hits[key] += tick[key] == 1
+            assert hits == {"snare": 1, "hat": int(add_hat)}, (rate, add_hat, hits)
+
+
+def test_quiet_drum_rolls():
+    # 16th notes at 150 BPM, including ghost notes after strong accents.
+    for rate in (44100, 48000, 96000):
+        hop = round(rate * 512 / 48000)
+        time = np.arange(rate * 2) / rate
+        for drum in ("hat", "snare"):
+            dsp = AudioDspProcessor(rate)
+            signal = 0.45 * np.sin(2 * np.pi * 50 * time)
+            expected = 0.35 + np.arange(12) * 0.1
+            for i, start in enumerate(expected):
+                t = np.maximum(0, time - start)
+                amp = 0.30 if i % 4 == 0 else 0.045
+                if drum == "hat":
+                    pulse = np.sin(2 * np.pi * 8700 * t)
+                else:
+                    pulse = 0.55 * np.sin(2 * np.pi * 220 * t) + 0.45 * np.sin(2 * np.pi * 3200 * t)
+                signal += amp * pulse * np.exp(-60 * t)
+            hits = {"hat": [], "snare": []}
+            for start in range(0, len(signal) - hop, hop):
+                dsp.push_mono_samples(signal[start:start + hop])
+                _, tick = dsp.step(True, 1 + start / rate)
+                for key in hits:
+                    if tick[key] == 1:
+                        hits[key].append((start + hop) / rate)
+            other = "snare" if drum == "hat" else "hat"
+            assert not hits[other], (rate, drum, hits)
+            assert len(hits[drum]) == len(expected), (rate, drum, hits)
+            assert all(0 <= actual - onset <= 0.05 for actual, onset in zip(hits[drum], expected))
+
+    # Neither a sustained note nor a low noise floor should pulse between hits.
+    rng = np.random.default_rng(42)
+    dsp = AudioDspProcessor(48000)
+    for i in range(160):
+        t = (i * 512 + np.arange(512)) / 48000
+        samples = 0.0004 * rng.standard_normal(512)
+        if i >= 60:
+            samples += 0.25 * np.sin(2 * np.pi * 440 * t) * np.clip((t - 0.64) / 0.1, 0, 1)
+        dsp.push_mono_samples(samples)
+        _, tick = dsp.step(True, 1 + t[0])
+        assert tick["hat"] == tick["snare"] == 0, (i, tick)
+
+
+
+def test_cymbal_settings_roundtrip():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    from pathlib import Path
+    from lumina.audio_sync import AudioSyncEngine
+    from lumina.storage import Storage
+
+    with TemporaryDirectory() as root, patch("lumina.storage._config_dir", return_value=Path(root)):
+        # Simulate an existing profile with only a hat control.
+        storage = Storage()
+        audio = storage.data["audio"]
+        audio.pop("ride_gain")
+        audio.pop("crash_gain")
+        audio["hat_gain"] = 0.8
+        storage.save()
+        storage = Storage()
+        audio = storage.data["audio"]
+        assert audio["ride_gain"] == audio["crash_gain"] == 1
+        with patch("threading.Thread.start"):
+            engine = AudioSyncEngine(lambda *_: None)
+        engine.configure(**audio)
+        engine.configure(ride_gain=1.35, crash_gain=0.0)
+        audio.update(engine.get_config())
+        storage.save()
+        restored = Storage().data["audio"]
+        assert (restored["hat_gain"], restored["ride_gain"], restored["crash_gain"]) == (0.8, 1.35, 0.0)
+
+
+def test_cymbal_separation():
+    channels = ("hat", "ride", "crash")
+    for rate in (44100, 48000, 96000):
+        hop = 1024 if rate == 96000 else 512
+        t = np.arange(64 * hop) / rate - 0.32
+
+        def band(lo, hi):
+            # Deterministic multisine with quadratic phases, also used on Android.
+            freqs = range(lo, hi, 83)
+            return sum(np.sin(2 * np.pi * f * t + np.pi * i * i / len(freqs))
+                       for i, f in enumerate(freqs)) / np.sqrt(len(freqs))
+
+        signals = (
+            np.sin(2 * np.pi * 8700 * t),
+            band(7000, 12500) + 0.35 * band(3800, 4900),
+            (band(6000, 12000) + 1.4 * band(3500, 5300) + 1.5 * band(500, 1450))
+            * np.clip(t / 0.05, 0, 1),
+        )
+        for name, signal, decay in zip(channels, signals, (70, 7, 4)):
+            pcm = signal * 0.065 * (t >= 0) * (t < 0.14) * np.exp(-np.maximum(0, t) * decay)
+            for enabled in (True, False):
+                dsp = AudioDspProcessor(rate)
+                hits = []
+                for i in range(0, len(pcm), hop):
+                    dsp.push_mono_samples(pcm[i:i + hop].astype(np.float32))
+                    _, tick = dsp.step(True, 1 + i / rate, react_mode="vocal_spark",
+                                       **{name + "_gain": float(enabled)})
+                    for key in channels:
+                        if tick[key] == 1:
+                            hits.append(key)
+                            assert 0 <= t[i] + hop / rate <= 0.05
+                assert hits == ([name] if enabled else []), (rate, name, enabled, hits)
+
+
+def test_drum_onsets_and_controls():
+    for rate in (44100, 48000, 96000):
+        hop = round(rate * 512 / 48000)
+        dsp = AudioDspProcessor(rate)
+        t = np.arange(rate * 2) / rate
+        # A sustained sub, a harmonic voice-like tone and three descending drum attacks.
+        mix = 0.16 * np.sin(2 * np.pi * 40 * t) + 0.1 * np.sin(2 * np.pi * 330 * t)
+        expected = (0.4, 0.85, 1.4)
+        for onset in expected:
+            phase = np.maximum(0, t - onset)
+            mix += 0.65 * np.exp(-phase * 20) * np.sin(2 * np.pi * (60 * phase + 1.5 * (1 - np.exp(-50 * phase))))
+        kicks = []
+        for start in range(0, len(mix) - hop, hop):
+            dsp.push_mono_samples(mix[start:start + hop])
+            _, tick = dsp.step(True, 1 + start / rate)
+            if start / rate > 0.25 and tick["kick"] == 1:
+                kicks.append((start + hop) / rate)
+        assert len(kicks) == len(expected), (rate, kicks)
+        assert all(0 <= actual - onset <= 0.05 for actual, onset in zip(kicks, expected))
+        for i in range(18):
+            rgb, tick = dsp.step(False, 3.0 + i * 0.04, react_mode="sub_808", min_floor=0)
+        assert max(rgb) == 0 and max(tick["bands"]) < 0.01
+
+    # Transient controls must independently mute flash and solo output.
+    for frequency, drum in ((65, "kick"), (3200, "snare"), (8900, "hat")):
+        for enabled in (False, True):
+            dsp = AudioDspProcessor()
+            hits = set()
+            for i in range(10):
+                t = (np.arange(512) + i * 512) / 48000
+                dsp.push_mono_samples(0.5 * np.sin(2 * np.pi * frequency * t))
+                _, tick = dsp.step(True, 1 + t[0], **{drum + "_gain": float(enabled)})
+                hits.update(key for key in ("kick", "snare", "hat") if tick[key] == 1)
+            assert hits == ({drum} if enabled else set()), (frequency, enabled, hits)
+
+    for include_kick in (True, False):
+        dsp = AudioDspProcessor()
+        signal = 0.7 * np.sin(2 * np.pi * 65 * np.arange(512) / 48000)
+        dsp.push_mono_samples(signal)
+        rgb, tick = dsp.step(True, 1, react_mode="sub_808", min_floor=0, sub_kick=include_kick)
+        assert tick["kick"] == 1
+        assert (max(rgb) > 10) == include_kick
+
+    dsp = AudioDspProcessor()
+    for i in range(45):
+        t = (np.arange(512) + i * 512) / 48000
+        dsp.push_mono_samples(0.5 * np.sin(2 * np.pi * 50 * t))
+        gains = [1.0] * 16
+        if i >= 35:
+            gains[1] = 0.0
+        rgb, tick = dsp.step(True, 1 + t[0], solo_band=1, band_gains=gains)
+        if i == 30:
+            assert max(rgb) > 180
+    assert max(rgb) < 3 and tick["bands"][1] < 0.005
+
+
 def test_yandex_smart_home_endpoints():
     import urllib.error
     import urllib.request
@@ -350,6 +584,12 @@ if __name__ == "__main__":
     test_kelvin_circadian_sunrise()
     test_multi_protocol_and_winrt_meta()
     test_audio_dsp_12_modes_and_kick_snare()
+    test_spectrum_and_sub_isolation()
+    test_drum_onsets_and_controls()
+    test_cymbal_separation()
+    test_cymbal_settings_roundtrip()
+    test_quiet_drum_rolls()
+    test_snare_click_and_simultaneous_hat()
     test_yandex_smart_home_endpoints()
     test_ble_resilience_v42()
     test_bt_adapter_parsing_and_hard_reset_v421()

@@ -897,8 +897,14 @@ class LuminaController:
         was_running = self.audio.is_running()
         dev_changed = "device_index" in cfg and cfg["device_index"] != self.audio.device_index
         self.audio.configure(**cfg)
-        self.storage.data["audio"].update(cfg)
-        self.storage.save_debounced()
+        # Auditioning a band belongs to the current session only.
+        config = self.audio.get_config()
+        saved = {k: config[k] for k in cfg if k in config and k not in (
+            "solo_band", "running", "telemetry", "palettes", "last_error", "active_device_name"
+        )}
+        if saved:
+            self.storage.data["audio"].update(saved)
+            self.storage.save_debounced()
         if was_running and dev_changed:
             self.audio.stop()
             self.audio.start()
