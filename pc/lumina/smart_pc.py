@@ -1114,9 +1114,10 @@ class SmartPcWatcher:
                     if app_cfg and app_cfg.get("enabled") and count > prev:
                         if now - self._last_alert_ts.get(app_key, 0.0) >= 4.0:
                             self._last_alert_ts[app_key] = now
-                            log.info("Light alert triggered by %s (unread %d -> %d)", app_key, prev, count)
                             try:
-                                self._on_alert(str(app_cfg.get("color", "#00aaff")), a_pulses)
+                                res = self._on_alert(str(app_cfg.get("color", "#00aaff")), a_pulses)
+                                if not (isinstance(res, dict) and res.get("skipped") == "offline"):
+                                    log.info("Light alert triggered by %s (unread %d -> %d)", app_key, prev, count)
                             except Exception:
                                 pass
                 for k in list(self._prev_unread.keys()):

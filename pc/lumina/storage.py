@@ -294,13 +294,22 @@ class Storage:
             self._save_timer = None
             self._write_now()
 
-    def _write_now(self) -> None:
+    def save_for_update(self) -> None:
+        """Do not close the app for an update if its settings cannot be saved."""
+        with self._lock:
+            if self._save_timer is not None:
+                self._save_timer.cancel()
+                self._save_timer = None
+            self._write_now(strict=True)
+
+    def _write_now(self, *, strict: bool = False) -> None:
         try:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(self.path)
         except Exception:
-            pass
+            if strict:
+                raise
 
     def flush(self) -> None:
         self.save()

@@ -21,6 +21,10 @@
     if (badge) badge.textContent = isAndroid ? (useWifiRemote ? "Wi-Fi → ПК" : "Android BLE") : (isBrowserRemote() ? "Wi-Fi Пульт" : "PC · BLE");
     const modeBadge = $("android-conn-mode-badge");
     if (modeBadge) modeBadge.textContent = useWifiRemote ? "Wi-Fi → ПК" : "Bluetooth";
+    const rstBtn = $("btn-reset-bt");
+    if (rstBtn && !rstBtn.disabled) {
+      rstBtn.textContent = (isAndroid && !useWifiRemote) ? "Сброс кэша" : "Сбросить BT";
+    }
     const mh = $("music-heading"), ms = $("music-sub");
     if (mh && ms) {
       if (isAndroid && !useWifiRemote) {
@@ -554,6 +558,10 @@
     }
     $("hex-dot").style.background = hex;
     if (!isAndroid) $("hex-dot").style.boxShadow = `0 0 10px ${hex}`;
+    const upHex = hex.toUpperCase();
+    document.querySelectorAll("#favorite-swatches .swatch").forEach((sw) => {
+      sw.classList.toggle("active-swatch", (sw.dataset.hex || "") === upHex);
+    });
     const now = performance.now();
     if (!skipHarmonies || now - lastHarmonyTs > 90) {
       lastHarmonyTs = now;
@@ -708,11 +716,14 @@
     const box = $("favorite-swatches");
     box.classList.toggle("editing", favEditMode);
     box.innerHTML = "";
+    const curHex = ($("native-color-picker")?.value || "").toUpperCase();
     (colors || []).forEach((hex, idx) => {
+      const upHex = String(hex || "").toUpperCase();
       const sw = document.createElement("button");
-      sw.className = "swatch";
+      sw.className = "swatch" + (upHex === curHex ? " active-swatch" : "");
+      sw.dataset.hex = upHex;
       sw.style.background = hex;
-      sw.title = hex.toUpperCase();
+      sw.title = upHex;
       sw.innerHTML = `<span class="swatch-del">✕</span>`;
       sw.addEventListener("click", async () => {
         if (favEditMode) {
@@ -803,10 +814,18 @@
   function renderScenes() {
     const grid = $("scenes-grid");
     if (!grid || !appState) return;
+    const allScenes = appState.scenes || [];
+    const allBtn = $("btn-all-scenes-count");
+    if (allBtn) {
+      const n = allScenes.length;
+      const m10 = n % 10, m100 = n % 100;
+      const word = (m10 === 1 && m100 !== 11) ? "сцена" : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? "сцены" : "сцен";
+      allBtn.textContent = `Все ${n} ${word} →`;
+    }
     grid.innerHTML = "";
     const favIds = appState.favorite_scene_ids || [];
     const q = sceneSearchQuery.trim().toLowerCase();
-    const scenes = (appState.scenes || []).filter((s) => {
+    const scenes = allScenes.filter((s) => {
       const catOk =
         selectedCategory === "all" ||
         (selectedCategory === "__fav__" ? favIds.includes(s.id) : s.category === selectedCategory);
@@ -1065,6 +1084,7 @@
       row.className = "step-row" + (idx === focusedStepIdx ? " focused" : "");
       row.innerHTML = `
         <input type="color" value="${st.color}" data-f="color" />
+        <span class="step-hex">${String(st.color || "#ffffff").toUpperCase()}</span>
         <div class="dur-wrap">
           <input type="number" step="0.2" min="0.1" max="30" value="${st.duration}" data-f="duration" />
           <span>сек</span>
@@ -1085,6 +1105,8 @@
       `;
       row.querySelector('[data-f="color"]').addEventListener("input", (e) => {
         editorSteps[idx].color = e.target.value;
+        const hxEl = row.querySelector(".step-hex");
+        if (hxEl) hxEl.textContent = e.target.value.toUpperCase();
         renderTimelineSegments();
         pushLiveEditorPreview();
       });
@@ -1472,10 +1494,14 @@
     const sel = $("ambi-monitor");
     if (!sel) return;
     sel.innerHTML = "";
+    if (!mons.length) {
+      sel.innerHTML = `<option value="1">Основной монитор</option>`;
+      return;
+    }
     mons.forEach((m) => {
       const opt = document.createElement("option");
       opt.value = m.index;
-      opt.textContent = m.label;
+      opt.textContent = m.label || m.name || `Монитор ${m.index}`;
       sel.appendChild(opt);
     });
     if (appState?.ambilight) sel.value = String(appState.ambilight.monitor_index ?? 1);
@@ -2189,22 +2215,44 @@
 
   $("btn-reset-bt")?.addEventListener("click", async () => {
     const btn = $("btn-reset-bt");
+    const isAndroidBle = isAndroid && !useWifiRemote;
     btn.disabled = true;
     btn.textContent = "Сброс...";
-    showToast("Перезапускаю Bluetooth-адаптер (2–4 сек)...");
+    showToast(isAndroidBle ? "Очищаю GATT-кэш Android и переподключаюсь..." : "Перезапускаю Bluetooth-адаптер (5–6 сек)...");
     try {
       const res = await Bridge.call("reset_bluetooth_radio");
       if (res && res.status && res.status.connected) {
         showToast("Bluetooth сброшен — лента подключена!");
       } else if (res && res.ok) {
-        showToast("Bluetooth перезапущен — пробую подключиться...");
+        showToast(res.message || "Bluetooth перезапущен — пробую подключиться...");
       } else {
         showToast("Ошибка сброса BT: " + (res?.error || "нет доступа"));
       }
       refreshBleLog(true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Сбросить BT";
+      btn.textContent = isAndroidBle ? "Сброс кэша" : "Сбросить BT";
+    }
+  });
+
+  $("btn-hard-reset-bt")?.addEventListener("click", async () => {
+    const btn = $("btn-hard-reset-bt");
+    btn.disabled = true;
+    btn.textContent = "USB-сброс...";
+    showToast("Перезапускаю USB-адаптер Bluetooth и bthserv (подтвердите окно UAC)...");
+    try {
+      const res = await Bridge.call("hard_reset_bluetooth");
+      if (res && res.status && res.status.connected) {
+        showToast("USB-адаптер перезагружен — лента подключена!");
+      } else if (res && res.ok) {
+        showToast(res.message || "USB-адаптер перезагружен — переподключаюсь...");
+      } else {
+        showToast("USB-сброс BT: " + (res?.error || res?.message || "отменено"));
+      }
+      refreshBleLog(true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "USB-сброс BT";
     }
   });
 
@@ -2486,7 +2534,7 @@
         else peakHold[i] = Math.max(4, peakHold[i] - 0.9);
         if (peakHold[i] > 4.2) anyAboveFloor = true;
         specFills[i].style.transform = `scaleY(${(pct / 100).toFixed(3)})`;
-        specPeaks[i].style.transform = `translate3d(0, ${(-Math.min(96, peakHold[i]) * 1.28).toFixed(1)}px, 0)`;
+        specPeaks[i].style.transform = `translate3d(0, ${(-Math.min(96, peakHold[i]) * 1.02).toFixed(1)}px, 0)`;
       }
       lastSpecActive = anyAboveFloor || liveMode === "audio";
     }
@@ -2576,42 +2624,75 @@
 
     // BLE Status & Diagnostics (diff-cached; skip hidden device page widgets!)
     const ble = tick.ble || {};
+    const isDeadlock = Boolean(ble.gatt_deadlock && !ble.connected && !ble.connecting && !ble.resetting_bt);
     const dotCls = useWifiRemote
       ? "status-dot wifi"
       : ble.connected
       ? "status-dot connected"
       : ble.connecting || ble.resetting_bt
       ? "status-dot connecting"
+      : isDeadlock
+      ? "status-dot deadlock"
       : ble.watchdog_active
       ? "status-dot watchdog"
       : "status-dot";
     setClassCached("ble-dot", dotCls);
     setClassCached("mobile-ble-dot", dotCls);
-    const stateLabel = ble.connected
-      ? (ble.name || "ELK-BLEDOM")
-      : (ble.state_text || (ble.connecting ? "Подключение..." : "Не подключено"));
-    setTextCached("ble-label", stateLabel);
+    setClassCached("conn-hero-dot", dotCls);
+    $("sidebar-ble-pill")?.classList.toggle("is-deadlock", isDeadlock);
+    $("sidebar-fps-chip")?.classList.toggle("is-deadlock", isDeadlock);
+
     const effFps = ble.effective_fps || ble.target_fps || 50;
     const tgtFps = ble.target_fps || 50;
-    setTextCached("ble-sub-label", ble.connected
-      ? `${ble.write_ms || 0} мс · ${effFps < tgtFps ? `Авто ${effFps}fps` : (ble.no_response ? "Быстрый поток" : "BLE")}`
+    const sidebarTitle = ble.connected
+      ? (ble.name || "ELK-BLEDOM")
+      : ble.resetting_bt
+      ? "Сброс Bluetooth"
+      : ble.connecting
+      ? "Подключение..."
+      : isDeadlock
+      ? "GATT-тупик BT"
       : ble.watchdog_active
-      ? "Watchdog ждёт ленту"
-      : "Нажмите для связи");
-    setTextCached("sidebar-fps-chip", ble.connected ? `${Math.round(ble.live_fps || 0)}fps` : ble.watchdog_active ? "авто" : "—");
-    setTextCached("mobile-ble-label", useWifiRemote ? "ПК" : ble.connected ? "BLE" : ble.connecting ? "..." : ble.watchdog_active ? "AUTO" : "OFF");
+      ? "Жду ленту..."
+      : "Не подключено";
+    const sidebarSub = ble.connected
+      ? `${ble.write_ms || 0} мс · ${effFps < tgtFps ? `Авто ${effFps}fps` : (ble.no_response ? "Быстрый поток" : "BLE")}`
+      : ble.resetting_bt
+      ? "Подождите..."
+      : isDeadlock
+      ? "Нужен USB-сброс"
+      : ble.watchdog_active
+      ? (ble.name || "Автопоиск")
+      : "Открыть связь";
+    setTextCached("ble-label", sidebarTitle);
+    setTextCached("ble-sub-label", sidebarSub);
+    setTextCached("sidebar-fps-chip", ble.connected ? `${Math.round(ble.live_fps || 0)}fps` : isDeadlock ? "!" : ble.watchdog_active ? "авто" : "—");
+    setTextCached("mobile-ble-label", useWifiRemote ? "ПК" : ble.connected ? "BLE" : ble.connecting ? "..." : isDeadlock ? "BT!" : ble.watchdog_active ? "AUTO" : "OFF");
 
     if ($("page-device")?.classList.contains("active")) {
+      $("conn-box")?.classList.toggle("is-deadlock", isDeadlock);
       setTextCached("conn-name", ble.connected
         ? `${ble.name || "ELK-BLEDOM"} · Подключено`
+        : isDeadlock
+        ? "GATT-тупик Bluetooth"
         : (ble.state_text || (ble.connecting ? "Подключение..." : "Нет подключения")));
       const displayAddr = ble.address || appState?.settings?.last_device_address || "";
       setTextCached("conn-meta", displayAddr
         ? `${displayAddr}${ble.rssi ? ` · ${ble.rssi} dBm` : ""}${ble.connected && ble.protocol ? ` · ${String(ble.protocol).toUpperCase()}` : ""}${ble.reconnect_count ? ` · восст: ${ble.reconnect_count}` : ""}`
         : "Нажмите «Поиск лент» для выбора устройства");
+      const adEl = $("conn-adapter");
+      if (adEl) {
+        if (ble.adapter_name) {
+          setTextCached("conn-adapter", `Адаптер: ${ble.adapter_name}`);
+          adEl.classList.remove("hidden");
+        } else {
+          adEl.classList.add("hidden");
+        }
+      }
       $("btn-disconnect")?.classList.toggle("hidden", !ble.connected);
       $("btn-quick-connect")?.classList.toggle("hidden", Boolean(ble.connected));
-      $("btn-reset-bt")?.classList.toggle("btn-warn-pulse", Boolean(ble.gatt_stuck_hint && !ble.connected));
+      $("btn-reset-bt")?.classList.toggle("btn-warn-pulse", Boolean(ble.gatt_stuck_hint && !ble.gatt_deadlock && !ble.connected));
+      $("btn-hard-reset-bt")?.classList.toggle("btn-danger-pulse", Boolean(ble.gatt_deadlock && !ble.connected));
       setTextCached("diag-fps", effFps < tgtFps ? `${Math.round(ble.live_fps || 0)} / ${effFps} FPS` : `${Math.round(ble.live_fps || 0)} FPS`);
       setTextCached("diag-ms", ble.connected ? `${ble.write_ms || 0} мс` : "— мс");
       setTextCached("ble-stats", String(ble.packets_sent || 0));
@@ -2929,6 +3010,87 @@
   syncAllSliders();
   requestAnimationFrame(visualFrame);
 
+  async function initWindowsUpdates() {
+    const api = window.pywebview?.api;
+    if (!api?.check_for_updates || isAndroid) return;
+    const panel = $("windows-updates");
+    const check = $("update-check");
+    const install = $("update-install");
+    const notice = $("update-notice");
+    const status = $("update-status");
+    const progress = $("update-progress");
+    let release = null;
+    panel.classList.remove("hidden");
+    notice.onclick = () => {
+      switchTab("device");
+      document.querySelector('.subtab-btn[data-sub="sys"]').click();
+      panel.scrollIntoView({ block: "nearest" });
+      (install.classList.contains("hidden") ? check : install).focus();
+    };
+
+    function showStatus(message, error = false) {
+      status.textContent = message;
+      status.classList.toggle("error", error);
+    }
+
+    async function checkRelease() {
+      check.disabled = true;
+      notice.classList.add("hidden");
+      $("update-details").classList.add("hidden");
+      showStatus("Проверяем GitHub Releases…");
+      try {
+        const result = await api.check_for_updates();
+        if (result.error) return showStatus(result.error, true);
+        release = result.release;
+        if (!release) return showStatus("Установлена последняя версия.");
+        const size = (release.size / 1048576).toFixed(1);
+        showStatus(`Доступна версия ${release.version} · ${size} МБ` +
+          (result.portable ? "" : ". Для установки запустите leeeed.exe."));
+        $("update-notes").textContent = release.notes;
+        $("update-details").classList.remove("hidden");
+        install.classList.toggle("hidden", !result.portable);
+        notice.textContent = `Обновить до ${release.version}`;
+        notice.classList.remove("hidden");
+      } catch {
+        showStatus("Не удалось проверить обновления. Повторите позже.", true);
+      } finally {
+        check.disabled = false;
+      }
+    }
+
+    check.onclick = checkRelease;
+    install.onclick = async () => {
+      check.disabled = install.disabled = true;
+      progress.value = 0;
+      progress.classList.remove("hidden");
+      showStatus("Загружаем обновление…");
+      let active = true;
+      async function refreshProgress() {
+        try {
+          const value = await api.update_progress();
+          if (!active) return;
+          progress.value = value;
+          showStatus(value < 100 ? `Загрузка · ${value}%` : "Проверяем подпись и готовим перезапуск…");
+          setTimeout(refreshProgress, 300);
+        } catch { /* The bridge closes on restart. */ }
+      }
+      setTimeout(refreshProgress, 300);
+      try {
+        const result = await api.install_update(release.version);
+        if (result.error) showStatus(result.error, true);
+      } catch {
+        showStatus("Установка прервалась. Попробуйте ещё раз.", true);
+      } finally {
+        active = false;
+        progress.classList.add("hidden");
+        check.disabled = install.disabled = false;
+      }
+    };
+    const message = await api.confirm_startup();
+    if (message) showToast(message);
+    await checkRelease();
+  }
+
   // Race-proof initialization: NEVER locks out pywebviewready if early tick saw bridge not yet injected!
   let initInFlight = false;
   let initLoaded = false;
@@ -2952,11 +3114,16 @@
       if (!st) return; // Bridge not injected yet — allow pywebviewready / retry timer to run cleanly!
 
       initLoaded = true;
+      if (st.version) {
+        document.querySelector(".splash-ver").textContent = "v" + st.version;
+        $("installed-version").textContent = "v" + st.version;
+      }
       setBootStatus("Синхронизация контроллера...", 82);
       await loadFullStateIntoUi(st);
       applyLiveTick(await Bridge.call("get_live_tick"));
       setBootStatus("Студия готова", 100);
       dismissBootSplash(false);
+      initWindowsUpdates().catch(err => console.warn("Windows update service:", err));
 
       if (!pollStarted) {
         pollStarted = true;

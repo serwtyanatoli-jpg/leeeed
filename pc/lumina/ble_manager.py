@@ -8,6 +8,10 @@ import collections
 import ctypes
 import datetime
 import logging
+import os
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -26,6 +30,17 @@ try:
     _HAS_WINRT_RADIO = True
 except Exception:
     _HAS_WINRT_RADIO = False
+
+try:
+    from winrt.windows.devices.bluetooth import (  # type: ignore
+        BluetoothAdapter,
+        BluetoothConnectionStatus,
+        BluetoothLEDevice,
+    )
+
+    _HAS_WINRT_BLE = True
+except Exception:
+    _HAS_WINRT_BLE = False
 
 _KNOWN_BLE_COMPANIES = {
     0x004C: "Apple",
@@ -110,6 +125,322 @@ def _extract_winrt_adv_meta(dev: object, adv: object = None) -> dict:
                 meta["mfg_label"] = _KNOWN_BLE_COMPANIES[cid]
                 break
     return meta
+
+
+def compute_adaptive_fps_ceiling(target_fps: int, rssi: Optional[int]) -> int:
+    """Caps max auto-FPS on weak RSSI so Realtek/USB BLE TX queues don't overflow and drop."""
+    tgt = max(20, min(60, int(target_fps)))
+    if rssi is None or rssi > -84:
+        return tgt
+    if rssi >= -87:
+        return min(tgt, 40)
+    return min(tgt, 35)
+
+
+def parse_winrt_device_id_to_pnp_instance_id(device_id: str) -> str:
+    """Converts WinRT BluetoothAdapter.device_id (\\\\?\\USB#VID_...#{guid}) to PnP InstanceId."""
+    raw = (device_id or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("\\\\?\\") or raw.startswith("\\\\.\\"):
+        raw = raw[4:]
+    if "#{" in raw:
+        raw = raw.split("#{", 1)[0]
+    iid = raw.replace("#", "\\").strip("\\")
+    up = iid.upper()
+    if not iid or up.startswith(("BTH\\", "BTHENUM\\", "BTHLE")):
+        return ""
+    return iid
+
+
+def _lookup_pnp_friendly_name_winreg(instance_id: str) -> str:
+    """Reads PnP FriendlyName / DeviceDesc from Windows Registry in <1 ms (zero subprocess)."""
+    if sys.platform != "win32" or not instance_id:
+        return ""
+    try:
+        import winreg  # type: ignore
+
+        key_path = f"SYSTEM\\CurrentControlSet\\Enum\\{instance_id}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+            for val_name in ("FriendlyName", "DeviceDesc"):
+                try:
+                    raw = str(winreg.QueryValueEx(key, val_name)[0] or "").strip()
+                    if raw:
+                        if raw.startswith("@") and ";" in raw:
+                            raw = raw.rsplit(";", 1)[-1].strip()
+                        if raw:
+                            return raw
+                except OSError:
+                    continue
+    except Exception:
+        pass
+    return ""
+
+
+def parse_pnputil_bt_adapters(raw: str) -> List[Tuple[str, str]]:
+    """Language-agnostic parser for `pnputil /enum-devices /class Bluetooth` output."""
+    out: List[Tuple[str, str]] = []
+    seen = set()
+    lines = [ln.strip() for ln in (raw or "").splitlines()]
+    for i, ln in enumerate(lines):
+        if ":" not in ln:
+            continue
+        val = ln.split(":", 1)[1].strip()
+        up = val.upper()
+        if not (up.startswith("USB\\") or up.startswith("PCI\\") or up.startswith("ACPI\\")):
+            continue
+        if up.startswith(("BTH\\", "BTHENUM\\", "BTHLE")):
+            continue
+        if up in seen:
+            continue
+        seen.add(up)
+        fname = _lookup_pnp_friendly_name_winreg(val)
+        if not fname and i + 1 < len(lines) and ":" in lines[i + 1]:
+            cand = lines[i + 1].split(":", 1)[1].strip()
+            if cand and not cand.startswith("{"):
+                fname = cand
+        out.append((val, fname or "Bluetooth Adapter"))
+    return out
+
+
+def parse_hard_reset_output(raw: str) -> dict:
+    """Parses structured key=value report emitted by the elevated BT USB hard-reset script."""
+    res: dict = {
+        "adapter_count": 0,
+        "reset_ok": [],
+        "reset_err": [],
+        "bthserv": "",
+        "raw_lines": [],
+    }
+    for line in (raw or "").splitlines():
+        s = line.strip().lstrip("\ufeff")
+        if not s:
+            continue
+        res["raw_lines"].append(s)
+        if s.startswith("ADAPTER_COUNT="):
+            try:
+                res["adapter_count"] = int(s.split("=", 1)[1].strip())
+            except ValueError:
+                pass
+        elif s.startswith("RESET_OK="):
+            parts = s.split("=", 1)[1].split("|")
+            iid = parts[0].strip()
+            fname = parts[1].strip() if len(parts) > 1 else ""
+            status = parts[2].strip() if len(parts) > 2 else ""
+            if iid:
+                res["reset_ok"].append((iid, fname, status))
+        elif s.startswith("RESET_ERR="):
+            parts = s.split("=", 1)[1].split("|", 1)
+            iid = parts[0].strip()
+            err = parts[1].strip() if len(parts) > 1 else "error"
+            res["reset_err"].append((iid, err))
+        elif s.startswith("BTHSERV="):
+            res["bthserv"] = s.split("=", 1)[1].strip()
+    return res
+
+
+def build_hard_reset_ps1(adapters: List[Tuple[str, str]], out_path: str) -> str:
+    """Builds the elevated PowerShell script for true cold USB/PnP BT adapter reset + bthserv restart."""
+    seed_literals = ", ".join(f"'{iid.replace(chr(39), chr(39)*2)}'" for iid, _fn in adapters)
+    safe_out = out_path.replace("'", "''")
+    ps_lines = [
+        "$ErrorActionPreference = 'Continue'",
+        "$report = @()",
+        f"$seedIds = @({seed_literals})",
+        "$targetIds = @()",
+        "foreach ($sid in $seedIds) { if ($sid -and ($targetIds -notcontains $sid)) { $targetIds += $sid } }",
+        "if ($targetIds.Count -eq 0) {",
+        "  $found = @(Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { "
+        "($_.InstanceId -like 'USB\\*' -or $_.InstanceId -like 'PCI\\*') -and "
+        "$_.InstanceId -notlike 'BTH\\*' -and $_.InstanceId -notlike 'BTHENUM\\*' -and $_.InstanceId -notlike 'BTHLE*' })",
+        "  if ($found.Count -eq 0) {",
+        "    $found = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { "
+        "($_.InstanceId -like 'USB\\*' -or $_.InstanceId -like 'PCI\\*') -and ($_.FriendlyName -match 'Bluetooth') })",
+        "  }",
+        "  foreach ($d in $found) { if ($d.InstanceId -and ($targetIds -notcontains $d.InstanceId)) { $targetIds += $d.InstanceId } }",
+        "}",
+        "$report += ('ADAPTER_COUNT=' + $targetIds.Count)",
+        "Stop-Service -Name bthserv -Force -ErrorAction SilentlyContinue",
+        "Start-Sleep -Milliseconds 600",
+        "foreach ($id in $targetIds) {",
+        "  $fname = ''",
+        "  try {",
+        "    $rk = Get-ItemProperty -Path ('HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\' + $id) -ErrorAction SilentlyContinue",
+        "    if ($rk.FriendlyName) { $fname = [string]$rk.FriendlyName }",
+        "    elseif ($rk.DeviceDesc) { $fname = ([string]$rk.DeviceDesc -split ';')[-1] }",
+        "  } catch {}",
+        "  if (-not $fname) { $fname = 'Bluetooth Adapter' }",
+        "  $disOk = $false",
+        "  $enOk = $false",
+        "  $errMsg = ''",
+        "  try {",
+        "    $outDis = pnputil /disable-device \"$id\" 2>&1",
+        "    if ($LASTEXITCODE -eq 0) { $disOk = $true }",
+        "    else {",
+        "      Disable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop",
+        "      $disOk = $true",
+        "    }",
+        "  } catch { $errMsg = 'disable: ' + $_.Exception.Message }",
+        "  Start-Sleep -Seconds 3",
+        "  try {",
+        "    $outEn = pnputil /enable-device \"$id\" 2>&1",
+        "    if ($LASTEXITCODE -eq 0) { $enOk = $true }",
+        "    else {",
+        "      Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop",
+        "      $enOk = $true",
+        "    }",
+        "  } catch { $errMsg = ($errMsg + ' enable: ' + $_.Exception.Message).Trim() }",
+        "  if ($disOk -and $enOk) {",
+        "    $report += ('RESET_OK=' + $id + '|' + $fname + '|OK')",
+        "  } else {",
+        "    if (-not $errMsg) { $errMsg = 'pnputil/PnpDevice failed' }",
+        "    $report += ('RESET_ERR=' + $id + '|' + ($errMsg -replace '[\\r\\n]+', ' '))",
+        "  }",
+        "}",
+        "Start-Sleep -Milliseconds 1200",
+        "Start-Service -Name bthserv -ErrorAction SilentlyContinue",
+        "Start-Sleep -Seconds 2",
+        "$svc = Get-Service -Name bthserv -ErrorAction SilentlyContinue",
+        "if ($svc -and $svc.Status -ne 'Running') {",
+        "  Start-Service -Name bthserv -ErrorAction SilentlyContinue",
+        "  Start-Sleep -Seconds 1",
+        "  $svc = Get-Service -Name bthserv -ErrorAction SilentlyContinue",
+        "}",
+        "$report += ('BTHSERV=' + $(if ($svc) { $svc.Status } else { 'Missing' }))",
+        f"$report -join \"`n\" | Set-Content -Path '{safe_out}' -Encoding UTF8",
+    ]
+    return "\n".join(ps_lines)
+
+
+def _detect_windows_bt_adapters(timeout_s: float = 15.0) -> List[Tuple[str, str]]:
+    """Fallback PnP enumeration of physical Bluetooth adapters on Windows (pnputil -> PowerShell)."""
+    if sys.platform != "win32":
+        return []
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        res = subprocess.run(
+            ["pnputil", "/enum-devices", "/class", "Bluetooth", "/connected"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            creationflags=flags,
+        )
+        parsed = parse_pnputil_bt_adapters(res.stdout or "")
+        if parsed:
+            return parsed
+    except Exception:
+        pass
+
+    ps_cmd = (
+        "$devs = Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { "
+        "$_.InstanceId -like 'USB\\*' -or $_.InstanceId -like 'PCI\\*' -or "
+        "($_.FriendlyName -match 'Adapter|Radio|Realtek|Intel|Broadcom|Qualcomm|MediaTek|CSR|Generic Bluetooth') "
+        "}; "
+        "foreach ($d in $devs) { "
+        "if ($d.InstanceId -notlike 'BTH\\*' -and $d.InstanceId -notlike 'BTHENUM\\*' -and $d.InstanceId -notlike 'BTHLE*') { "
+        "Write-Output ($d.InstanceId + '|' + $d.FriendlyName) } }"
+    )
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            creationflags=flags,
+        )
+        out: List[Tuple[str, str]] = []
+        for line in (res.stdout or "").splitlines():
+            line = line.strip()
+            if "|" in line:
+                iid, fname = line.split("|", 1)
+                iid, fname = iid.strip(), fname.strip()
+                if iid:
+                    out.append((iid, fname or _lookup_pnp_friendly_name_winreg(iid) or "Bluetooth Adapter"))
+        return out
+    except Exception:
+        return []
+
+
+def _run_elevated_powershell(script_path: str, timeout_s: float = 28.0) -> Tuple[bool, str]:
+    """Runs a PowerShell script elevated via UAC (or directly if already Admin) and waits for completion."""
+    if sys.platform != "win32":
+        return False, "Поддерживается только в Windows"
+    args = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{script_path}"'
+    try:
+        is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        is_admin = False
+
+    if is_admin:
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script_path],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                creationflags=flags,
+            )
+            return True, ""
+        except subprocess.TimeoutExpired:
+            return False, "Превышено время ожидания перезапуска USB-адаптера"
+        except Exception as exc:
+            return False, str(exc)
+
+    class _SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", ctypes.c_ulong),
+            ("fMask", ctypes.c_ulong),
+            ("hwnd", ctypes.c_void_p),
+            ("lpVerb", ctypes.c_wchar_p),
+            ("lpFile", ctypes.c_wchar_p),
+            ("lpParameters", ctypes.c_wchar_p),
+            ("lpDirectory", ctypes.c_wchar_p),
+            ("nShow", ctypes.c_int),
+            ("hInstApp", ctypes.c_void_p),
+            ("lpIDList", ctypes.c_void_p),
+            ("lpClass", ctypes.c_wchar_p),
+            ("hkeyClass", ctypes.c_void_p),
+            ("dwHotKey", ctypes.c_ulong),
+            ("hIconOrMonitor", ctypes.c_void_p),
+            ("hProcess", ctypes.c_void_p),
+        ]
+
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    SW_HIDE = 0
+    WAIT_OBJECT_0 = 0x00000000
+
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(_SHELLEXECUTEINFOW)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS
+    sei.lpVerb = "runas"
+    sei.lpFile = "powershell.exe"
+    sei.lpParameters = args
+    sei.nShow = SW_HIDE
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = ctypes.c_bool
+
+    ok = shell32.ShellExecuteExW(ctypes.byref(sei))
+    if not ok:
+        err_code = ctypes.get_last_error()
+        if err_code == 1223:
+            return False, "Отменено пользователем в окне UAC Windows"
+        return False, f"Windows не запустила сброс с правами администратора (код {err_code})"
+
+    hproc = sei.hProcess
+    if hproc:
+        try:
+            wait_res = kernel32.WaitForSingleObject(hproc, int(timeout_s * 1000))
+            if wait_res != WAIT_OBJECT_0:
+                return False, "Превышено время ожидания перезапуска USB-адаптера"
+        finally:
+            kernel32.CloseHandle(hproc)
+    return True, ""
 
 
 def _win_timer_begin() -> bool:
@@ -210,6 +541,9 @@ class BleManager:
         self.connecting: bool = False
         self.watchdog_active: bool = False
         self.resetting_bt: bool = False
+        self.gatt_deadlock: bool = False
+        self.adapter_name: str = ""
+        self._cached_adapters: List[Tuple[str, str]] = []
         self.state_text: str = "Не подключено"
         self.device_address: Optional[str] = None
         self.device_name: str = ""
@@ -233,6 +567,7 @@ class BleManager:
         # Adaptive FPS pacing
         self._target_fps: int = 50
         self._effective_fps: int = 50
+        self._rssi_fps_cap: int = 50
         self._min_interval: float = 1.0 / 50.0
         self._last_write_ts: float = 0.0
         self._last_throttle_ts: float = 0.0
@@ -242,6 +577,7 @@ class BleManager:
         self._reconnect_count: int = 0
         self._consecutive_write_errors: int = 0
         self._consecutive_gatt_timeouts: int = 0
+        self._consecutive_gatt_deadlocks: int = 0
         self._last_hex: str = ""
 
         # Live BLE performance telemetry & event ring buffer
@@ -254,6 +590,37 @@ class BleManager:
         fut = asyncio.run_coroutine_threadsafe(self._init_async(), self._loop)
         fut.result(timeout=5.0)
         self._log_event("info", "BLE-модуль готов (WinRT Radio API: %s)" % ("да" if _HAS_WINRT_RADIO else "нет"))
+        if self._cached_adapters:
+            iid, fname = self._cached_adapters[0]
+            self._log_event("info", f"Bluetooth-адаптер: {fname} ({iid})")
+        else:
+            threading.Thread(target=self._probe_adapter_name_bg, name="LeeeedBtInfo", daemon=True).start()
+
+    def _probe_adapter_name_bg(self) -> None:
+        adapters = _detect_windows_bt_adapters(timeout_s=18.0)
+        if adapters:
+            self._cached_adapters = list(adapters)
+            self.adapter_name = adapters[0][1]
+            self._log_event("info", f"Bluetooth-адаптер: {adapters[0][1]} ({adapters[0][0]})")
+
+    async def _refresh_winrt_adapter_cache(self) -> List[Tuple[str, str]]:
+        """Instantly (~15 ms) resolves physical Bluetooth adapter PnP InstanceId via WinRT + winreg."""
+        if not _HAS_WINRT_BLE or sys.platform != "win32":
+            return list(self._cached_adapters)
+        try:
+            ad = await asyncio.wait_for(BluetoothAdapter.get_default_async(), timeout=2.0)
+            if ad is not None:
+                did = str(getattr(ad, "device_id", "") or "")
+                iid = parse_winrt_device_id_to_pnp_instance_id(did)
+                if iid:
+                    fname = _lookup_pnp_friendly_name_winreg(iid) or self.adapter_name or "Bluetooth Adapter"
+                    entry = (iid, fname)
+                    merged = [entry] + [x for x in self._cached_adapters if x[0].upper() != iid.upper()]
+                    self._cached_adapters = merged
+                    self.adapter_name = fname
+        except Exception:
+            pass
+        return list(self._cached_adapters)
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
@@ -264,6 +631,7 @@ class BleManager:
         self._cmd_queue = asyncio.Queue(maxsize=64)
         self._connect_lock = asyncio.Lock()
         self._writer_task = asyncio.create_task(self._writer_loop())
+        await self._refresh_winrt_adapter_cache()
 
     def _log_event(self, level: str, msg: str) -> None:
         ts = datetime.datetime.now().strftime("%H:%M:%S")
@@ -287,17 +655,20 @@ class BleManager:
     def set_target_fps(self, fps: int) -> int:
         clamped = max(20, min(60, int(fps)))
         self._target_fps = clamped
-        self._effective_fps = clamped
-        self._min_interval = 1.0 / float(clamped)
+        self._rssi_fps_cap = compute_adaptive_fps_ceiling(clamped, self.device_rssi)
+        self._effective_fps = min(clamped, self._rssi_fps_cap)
+        self._min_interval = 1.0 / float(self._effective_fps)
         return clamped
 
-    def _apply_effective_fps(self, fps: int, reason: Optional[str] = None) -> None:
+    def _apply_effective_fps(self, fps: int, reason: Optional[str] = None, level: Optional[str] = None) -> None:
         clamped = max(20, min(self._target_fps, int(fps)))
         if clamped != self._effective_fps:
+            dropped = clamped < self._effective_fps
             self._effective_fps = clamped
             self._min_interval = 1.0 / float(clamped)
             if reason:
-                self._log_event("warn" if clamped < self._target_fps else "info", f"Адаптивный поток BLE: {clamped} FPS ({reason})")
+                lvl = level or ("warn" if dropped else "info")
+                self._log_event(lvl, f"Адаптивный поток BLE: {clamped} FPS ({reason})")
 
     def _emit_status(self) -> None:
         if self._on_status:
@@ -344,7 +715,10 @@ class BleManager:
             "auto_reconnect": self.auto_reconnect,
             "auto_bt_reset": self.auto_bt_reset,
             "can_reset_bt": _HAS_WINRT_RADIO,
-            "gatt_stuck_hint": self._consecutive_gatt_timeouts >= 1,
+            "can_hard_reset_bt": sys.platform == "win32",
+            "adapter_name": self.adapter_name,
+            "gatt_deadlock": self.gatt_deadlock,
+            "gatt_stuck_hint": self._consecutive_gatt_timeouts >= 1 or self.gatt_deadlock,
             "target_fps": self._target_fps,
             "effective_fps": self._effective_fps,
             "live_fps": self._compute_live_fps(),
@@ -486,12 +860,85 @@ class BleManager:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return found_dev, found_rssi, found_name, elapsed_ms, found_meta
 
-    # ==================== BLUETOOTH RADIO SOFT RESET ====================
+    # ==================== WINRT LINK HEALTH & BLUETOOTH RECOVERY ====================
+
+    async def _probe_winrt_link_state(self, address: str) -> Optional[bool]:
+        """Checks if Windows still holds an active BLE Link-Layer connection to address."""
+        if not _HAS_WINRT_BLE or not address:
+            return None
+        try:
+            addr_int = int(address.replace(":", "").replace("-", ""), 16)
+            dev = await asyncio.wait_for(
+                BluetoothLEDevice.from_bluetooth_address_async(addr_int),
+                timeout=2.0,
+            )
+            if dev is None:
+                return False
+            try:
+                status = dev.connection_status
+                return status == BluetoothConnectionStatus.CONNECTED or int(status) == 1
+            finally:
+                try:
+                    dev.close()
+                except Exception:
+                    pass
+        except Exception:
+            return None
+
+    async def _wait_for_link_release(self, address: str, max_wait: float = 4.5) -> bool:
+        """Waits briefly for Windows to drop a half-open zombie BLE link after GATT timeout."""
+        deadline = time.perf_counter() + max_wait
+        while time.perf_counter() < deadline:
+            if self._manual_disconnect:
+                return False
+            alive = await self._probe_winrt_link_state(address)
+            if alive is False or alive is None:
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+    async def _force_release_bleak_session(self, client: BleakClient) -> None:
+        """Explicitly clears WinRT maintain_connection before disconnecting to prevent zombie links."""
+        try:
+            backend = getattr(client, "_backend", None)
+            sess = getattr(backend, "_session", None) if backend is not None else None
+            if sess is not None:
+                try:
+                    sess.maintain_connection = False
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(client.disconnect(), timeout=3.0)
+        except Exception:
+            pass
+
+    async def _wait_for_radio_ready(self, max_wait: float = 8.0) -> bool:
+        """Polls until Windows Bluetooth radio is ON and default BLE adapter responds."""
+        deadline = time.perf_counter() + max_wait
+        while time.perf_counter() < deadline:
+            try:
+                radio_on = True
+                if _HAS_WINRT_RADIO:
+                    radios = await Radio.get_radios_async()
+                    bt_radios = [r for r in radios if r.kind == RadioKind.BLUETOOTH]
+                    radio_on = bool(bt_radios) and all(r.state == RadioState.ON for r in bt_radios)
+                adapter_ok = True
+                if _HAS_WINRT_BLE:
+                    ad = await BluetoothAdapter.get_default_async()
+                    adapter_ok = ad is not None and bool(getattr(ad, "is_low_energy_supported", True))
+                if radio_on and adapter_ok:
+                    return True
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
+        return False
 
     def reset_bluetooth_radio(self, reconnect_after: bool = True) -> dict:
         fut = asyncio.run_coroutine_threadsafe(self._reset_bt_async(reconnect_after), self._loop)
         try:
-            return fut.result(timeout=55.0)
+            return fut.result(timeout=65.0)
         except Exception as exc:
             err = _format_ble_error(exc)
             self.last_error = err
@@ -506,12 +953,25 @@ class BleManager:
 
         self._cancel_watchdog()
         assert self._connect_lock is not None
+        res_status: dict
         async with self._connect_lock:
             ok, msg = await self._do_radio_cycle_locked()
             if ok and reconnect_after and self.device_address and not self._manual_disconnect:
-                res = await self._connect_locked(self.device_address, self.device_name, timeout=18.0, allow_auto_reset=False)
-                return {"ok": True, "message": msg, "status": res}
-            return {"ok": ok, "message": msg, "status": self.get_status()}
+                res_status = await self._connect_locked(
+                    self.device_address, self.device_name, timeout=22.0, allow_auto_reset=False
+                )
+            else:
+                res_status = self.get_status()
+        # Critical: always resume background Watchdog if reconnect didn't succeed yet!
+        if (
+            not res_status.get("connected")
+            and self.auto_reconnect
+            and not self._manual_disconnect
+            and not self._last_connect_non_connectable
+            and self.device_address
+        ):
+            self._ensure_watchdog_running(initial_immediate=False)
+        return {"ok": ok, "message": msg, "status": res_status}
 
     async def _do_radio_cycle_locked(self) -> Tuple[bool, str]:
         if not _HAS_WINRT_RADIO:
@@ -536,11 +996,14 @@ class BleManager:
             self._log_event("warn", "Мягкий сброс Bluetooth-стека Windows (ВЫКЛ → ВКЛ)...")
             for r in bt_radios:
                 await r.set_state_async(RadioState.OFF)
-            await asyncio.sleep(1.8)
+            await asyncio.sleep(2.5)
             for r in bt_radios:
                 await r.set_state_async(RadioState.ON)
-            await asyncio.sleep(2.4)
+            await asyncio.sleep(2.8)
+            await self._wait_for_radio_ready(max_wait=5.0)
             self._consecutive_gatt_timeouts = 0
+            self._consecutive_gatt_deadlocks = 0
+            self.gatt_deadlock = False
             self.last_error = ""
             self._log_event("info", "Bluetooth-адаптер перезапущен и готов")
             return True, "Bluetooth-адаптер перезапущен"
@@ -555,12 +1018,146 @@ class BleManager:
                 self.state_text = "Не подключено"
             self._emit_status()
 
+    def hard_reset_bluetooth_usb(self, reconnect_after: bool = True) -> dict:
+        """Deep hardware USB/PnP reset of Bluetooth adapter + bthserv restart via Windows UAC."""
+        fut = asyncio.run_coroutine_threadsafe(self._hard_reset_bt_async(reconnect_after), self._loop)
+        try:
+            return fut.result(timeout=105.0)
+        except Exception as exc:
+            err = _format_ble_error(exc)
+            self.last_error = err
+            return {"ok": False, "error": err, "status": self.get_status()}
+
+    async def _hard_reset_bt_async(self, reconnect_after: bool = True) -> dict:
+        if sys.platform != "win32":
+            msg = "USB-сброс адаптера поддерживается только в Windows"
+            return {"ok": False, "error": msg, "status": self.get_status()}
+
+        self._cancel_watchdog()
+        assert self._connect_lock is not None
+        ok = False
+        msg = ""
+        res_status: dict
+        async with self._connect_lock:
+            self.resetting_bt = True
+            self.state_text = "USB-сброс адаптера BT..."
+            self._emit_status()
+            await self._disconnect_internal(emit=False)
+
+            script_path = ""
+            out_path = ""
+            try:
+                adapters = await self._refresh_winrt_adapter_cache()
+                if not adapters:
+                    adapters = await asyncio.to_thread(_detect_windows_bt_adapters, 15.0)
+                    if adapters:
+                        self._cached_adapters = list(adapters)
+                if adapters:
+                    self.adapter_name = adapters[0][1]
+                    names_str = ", ".join(f"{fn} ({iid})" for iid, fn in adapters[:2])
+                    self._log_event("warn", f"Глубокий USB/PnP сброс Bluetooth: {names_str}...")
+                else:
+                    self._log_event("warn", "Глубокий USB/PnP сброс Bluetooth (автопоиск адаптера внутри UAC)...")
+
+                tmp_dir = tempfile.gettempdir()
+                stamp = int(time.time() * 1000)
+                script_path = os.path.join(tmp_dir, f"leeeed_bt_reset_{stamp}.ps1")
+                out_path = os.path.join(tmp_dir, f"leeeed_bt_reset_{stamp}.out")
+
+                ps_script = build_hard_reset_ps1(adapters, out_path)
+                with open(script_path, "w", encoding="utf-8") as fh:
+                    fh.write(ps_script)
+
+                ran_ok, err_str = await asyncio.to_thread(_run_elevated_powershell, script_path, 45.0)
+                report_raw = ""
+                if out_path and os.path.exists(out_path):
+                    try:
+                        with open(out_path, "r", encoding="utf-8", errors="replace") as rf:
+                            report_raw = rf.read()
+                    except Exception:
+                        report_raw = ""
+                parsed = parse_hard_reset_output(report_raw)
+
+                if not ran_ok:
+                    msg = err_str or "Не удалось выполнить USB-сброс Bluetooth"
+                    self.last_error = msg
+                    self._log_event("warn", f"USB-сброс BT не выполнен: {msg}")
+                    ok = False
+                elif not parsed["reset_ok"]:
+                    err_detail = "; ".join(f"{i}: {e}" for i, e in parsed["reset_err"])
+                    if parsed["adapter_count"] == 0:
+                        msg = (
+                            "USB-адаптер Bluetooth не найден системой (0 адаптеров). "
+                            "Вытащите USB-свисток Bluetooth из ПК на 5 сек и вставьте обратно."
+                        )
+                    else:
+                        msg = (
+                            f"Windows не смогла отключить/включить USB-адаптер ({err_detail or 'нет отчёта'}). "
+                            "Вытащите USB-свисток Bluetooth из ПК на 5 сек и вставьте обратно."
+                        )
+                    self.last_error = msg
+                    self._log_event("error", f"USB-сброс BT: {msg}")
+                    ok = False
+                else:
+                    reset_names = ", ".join(f"{fn or self.adapter_name or 'BT'} ({iid})" for iid, fn, _st in parsed["reset_ok"])
+                    if parsed["reset_ok"][0][1]:
+                        self.adapter_name = parsed["reset_ok"][0][1]
+                    await asyncio.sleep(2.5)
+                    ready = await self._wait_for_radio_ready(max_wait=12.0)
+                    self._consecutive_gatt_timeouts = 0
+                    self._consecutive_gatt_deadlocks = 0
+                    self.gatt_deadlock = False
+                    self.last_error = ""
+                    bth_s = parsed["bthserv"] or "?"
+                    if ready:
+                        msg = f"USB-адаптер перезагружен: {reset_names} · bthserv={bth_s}"
+                        self._log_event("info", msg)
+                        ok = True
+                    else:
+                        msg = f"USB-адаптер сброшен ({reset_names}), ожидание готовности Bluetooth..."
+                        self._log_event("warn", msg)
+                        ok = True
+            except Exception as exc:
+                msg = _format_ble_error(exc)
+                self.last_error = msg
+                self._log_event("error", f"Ошибка USB-сброса BT: {msg}")
+                ok = False
+            finally:
+                for fp in (script_path, out_path):
+                    if fp:
+                        try:
+                            if os.path.exists(fp):
+                                os.remove(fp)
+                        except Exception:
+                            pass
+                self.resetting_bt = False
+                if not self.connected:
+                    self.state_text = "Не подключено"
+                self._emit_status()
+
+            if ok and reconnect_after and self.device_address and not self._manual_disconnect:
+                res_status = await self._connect_locked(
+                    self.device_address, self.device_name, timeout=22.0, allow_auto_reset=False
+                )
+            else:
+                res_status = self.get_status()
+
+        if (
+            not res_status.get("connected")
+            and self.auto_reconnect
+            and not self._manual_disconnect
+            and not self._last_connect_non_connectable
+            and self.device_address
+        ):
+            self._ensure_watchdog_running(initial_immediate=False)
+        return {"ok": ok, "message": msg, "error": "" if ok else msg, "status": res_status}
+
     # ==================== SMART MULTI-ATTEMPT CONNECT ====================
 
     def connect(self, address: str, name: str = "", timeout: float = 20.0) -> dict:
         fut = asyncio.run_coroutine_threadsafe(self._connect_public_async(address, name, timeout), self._loop)
         try:
-            return fut.result(timeout=max(55.0, timeout + 35.0))
+            return fut.result(timeout=max(68.0, timeout + 48.0))
         except Exception as exc:
             self.connecting = False
             self.last_error = _format_ble_error(exc)
@@ -685,15 +1282,20 @@ class BleManager:
         self._emit_status()
 
         # Attempt plan: (label_prefix, scan_timeout, connect_timeout, allow_fff0_shortcut, use_cached_services)
+        # Attempt 1: fast fff0 shortcut with generous 9.0s timeout (safe for -88..-94 dBm Realtek links)
+        # Attempt 2: full uncached service table without fff0 filter (bypasses fff0-only WinRT hangs)
+        # Attempt 3: full GATT overview with default WinRT caching
         plans = [
-            ("быстрый GATT", 4.0, 6.5, True, None),
-            ("свежий uncached GATT", 13.5, 7.5, True, False),
-            ("полный GATT-обзор", 5.0, 8.5, False, None),
+            ("быстрый GATT", 4.0, 9.0, True, None),
+            ("свежий uncached GATT", 6.5, 11.0, False, False),
+            ("полный GATT-обзор", 5.5, 11.0, False, None),
         ][: max(1, max_attempts)]
 
         last_exc: Optional[Exception] = None
         saw_in_air_any = False
         had_gatt_timeout_this_call = False
+        had_gatt_deadlock_this_call = False
+        deadlock_link_still_held = False
         confirmed_non_connectable = False
         last_adv_meta: dict = {}
 
@@ -701,11 +1303,15 @@ class BleManager:
             for idx, (label_base, scan_t, conn_t, allow_fff0, cached_opt) in enumerate(plans, start=1):
                 if self._manual_disconnect or (is_watchdog and self._user_scanning):
                     break
-                # If two GATT hangs already happened when the strip WAS visible, don't waste a 3rd hang!
-                if idx >= 3 and self._consecutive_gatt_timeouts >= 2 and saw_in_air_any:
+                # If ATT/GATT deadlock is confirmed (LL connected, ATT silent), stop hammering!
+                if is_watchdog and idx >= 2 and had_gatt_deadlock_this_call:
+                    break
+                if deadlock_link_still_held:
+                    break
+                if idx >= 3 and had_gatt_deadlock_this_call and self._consecutive_gatt_deadlocks >= 2:
                     break
 
-                eff_scan_t = scan_t if (idx != 2 or had_gatt_timeout_this_call) else 5.0
+                eff_scan_t = scan_t
                 self.state_text = f"Попытка {idx}/{len(plans)} · поиск..."
                 self._emit_status()
 
@@ -748,8 +1354,8 @@ class BleManager:
                     f"(RSSI {rssi} dBm, addr={det_type or '?'}, conn={conn_tag}) → {label}",
                 )
 
-                # Short settle gap: 220ms on attempt 1 (RTL8761B safe), 40ms on retry after fast NotFound
-                settle_s = 0.04 if (idx >= 2 and isinstance(last_exc, BleakDeviceNotFoundError)) else 0.22
+                # Short settle gap: 240ms on attempt 1 (RTL8761B safe), 60ms on retry after fast NotFound
+                settle_s = 0.06 if (idx >= 2 and isinstance(last_exc, BleakDeviceNotFoundError)) else 0.24
                 await asyncio.sleep(settle_s)
 
                 if self._manual_disconnect or (is_watchdog and self._user_scanning):
@@ -758,11 +1364,10 @@ class BleManager:
                 self.state_text = f"Попытка {idx}/{len(plans)} · GATT..."
                 self._emit_status()
 
-                # Build smart WinRT address_type candidate order to resolve Windows FromBluetoothAddressAsync -> None!
+                # Prefer WinRT default from_bluetooth_address_async (None) for public addresses so we avoid
+                # deprecated from_bluetooth_address_with_bluetooth_address_type_async; keep random first for random strips.
                 if det_type == "random":
                     addr_candidates: List[Optional[str]] = ["random", None, "public"]
-                elif det_type == "public":
-                    addr_candidates = ["public", None, "random"]
                 else:
                     addr_candidates = [None, "public", "random"]
 
@@ -799,7 +1404,7 @@ class BleManager:
                         conn_ms = (time.perf_counter() - t_conn) * 1000.0
                         chosen_char, detected_proto = self._pick_write_char(client, self.device_name)
                         if chosen_char is None:
-                            await client.disconnect()
+                            await self._force_release_bleak_session(client)
                             if use_fff0:
                                 self._log_event("warn", "Сервис fff0 не содержит fff3 — переключаюсь на полный поиск...")
                                 break
@@ -817,11 +1422,23 @@ class BleManager:
                         self._last_sent_color = None
                         self._consecutive_write_errors = 0
                         self._consecutive_gatt_timeouts = 0
-                        self._last_write_ts = time.perf_counter()
-                        self._effective_fps = self._target_fps
+                        self._consecutive_gatt_deadlocks = 0
+                        self.gatt_deadlock = False
+                        now_perf = time.perf_counter()
+                        self._last_write_ts = now_perf
+                        self._last_throttle_ts = now_perf
+                        self._recent_durs_ms.clear()
+                        self._recent_writes.clear()
+
+                        self._rssi_fps_cap = compute_adaptive_fps_ceiling(self._target_fps, self.device_rssi)
+                        self._effective_fps = self._rssi_fps_cap
                         self._min_interval = 1.0 / float(self._effective_fps)
-                        if self.device_rssi is not None and self.device_rssi <= -84 and self._target_fps > 35:
-                            self._apply_effective_fps(35, f"слабый старт RSSI {self.device_rssi} dBm")
+                        if self.device_rssi is not None and self.device_rssi <= -84 and self._target_fps > 30:
+                            self._apply_effective_fps(
+                                30,
+                                f"мягкий старт RSSI {self.device_rssi} dBm, потолок {self._rssi_fps_cap} FPS",
+                                level="info",
+                            )
 
                         self.connected = True
                         self.connecting = False
@@ -846,15 +1463,30 @@ class BleManager:
                     except Exception as exc:
                         last_exc = exc
                         conn_ms = (time.perf_counter() - t_conn) * 1000.0
-                        try:
-                            if client.is_connected:
-                                await client.disconnect()
-                        except Exception:
-                            pass
+                        await self._force_release_bleak_session(client)
 
                         if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
                             self._consecutive_gatt_timeouts += 1
                             had_gatt_timeout_this_call = True
+                            link_alive = await self._probe_winrt_link_state(self.device_address)
+                            if link_alive is True:
+                                had_gatt_deadlock_this_call = True
+                                self._consecutive_gatt_deadlocks += 1
+                                self.gatt_deadlock = True
+                                self._log_event(
+                                    "warn",
+                                    f"Попытка {idx}/{len(plans)} ({conn_ms:.0f} мс): радиоканал BLE открылся, но GATT не отвечает "
+                                    f"(ATT-тупик — завис USB-адаптер BT или контроллер ленты)",
+                                )
+                                if idx < len(plans) and not is_watchdog:
+                                    released = await self._wait_for_link_release(self.device_address, max_wait=5.5)
+                                    if not released:
+                                        deadlock_link_still_held = True
+                                        self._log_event(
+                                            "warn",
+                                            "Windows всё ещё удерживает зависший BLE-канал — пропускаю пустые повторы (нужен «USB-сброс BT»)",
+                                        )
+                                break
 
                         # Fast BleakDeviceNotFoundError (<1.2s) means WinRT FromBluetoothAddressAsync returned None:
                         # immediately try the next address_type (public/random/auto) before giving up this attempt!
@@ -891,7 +1523,7 @@ class BleManager:
                     break
 
                 if idx < len(plans) and not self._manual_disconnect and not (is_watchdog and self._user_scanning):
-                    await asyncio.sleep(0.8)
+                    await asyncio.sleep(0.9)
 
             # Optional automatic Bluetooth Radio Soft-Reset when Windows/RTL8761B GATT stack wedged
             if (
@@ -921,10 +1553,16 @@ class BleManager:
                     f"Устройство {self.device_address}{mfg} вещает как неподключаемый BLE-маяк — это не LED-лента "
                     f"(либо сама лента сейчас занята телефоном / выключена). Проверьте питание ленты и отключите её от приложения на телефоне."
                 )
+            elif had_gatt_deadlock_this_call:
+                ad_hint = f" ({self.adapter_name})" if self.adapter_name else ""
+                self.last_error = (
+                    f"GATT-тупик на USB-адаптере BT{ad_hint}: Windows открывает радиоканал, но стек GATT не отвечает. "
+                    f"Нажмите «USB-сброс BT» (полностью перезапустит драйвер адаптера и bthserv) или вытащите USB-свисток Bluetooth из ПК на 5 сек."
+                )
             elif had_gatt_timeout_this_call:
                 self.last_error = (
                     "Таймаут GATT-подключения: лента видна, но стек Bluetooth не получил GATT-ответ. "
-                    "Нажмите «Сбросить BT» или перевключите питание ленты на 5 сек."
+                    "Нажмите «Сбросить BT» / «USB-сброс BT» или выдерните питание ленты на 15 сек."
                 )
             elif last_exc is not None:
                 self.last_error = _format_ble_error(last_exc)
@@ -1076,8 +1714,11 @@ class BleManager:
                     return
                 if self._last_connect_non_connectable:
                     return
-                # Give controller time to clear any half-open supervision timeout
-                standby_pause = 12.0
+                # Give controller/Windows plenty of time to clear ATT deadlock / supervision timeout
+                if self.gatt_deadlock:
+                    standby_pause = min(30.0, 18.0 + self._consecutive_gatt_deadlocks * 4.0)
+                else:
+                    standby_pause = 14.0
         except asyncio.CancelledError:
             pass
         finally:
@@ -1101,10 +1742,7 @@ class BleManager:
 
     async def _disconnect_internal(self, emit: bool = True) -> None:
         if self._client is not None:
-            try:
-                await self._client.disconnect()
-            except Exception:
-                pass
+            await self._force_release_bleak_session(self._client)
             self._client = None
         self.connected = False
         self.connecting = False
@@ -1236,10 +1874,13 @@ class BleManager:
                 wire = protocol.encode_for_device(pkt, encrypted=self._encrypted, proto=self._protocol)
                 t0 = time.perf_counter()
                 try:
-                    await client.write_gatt_char(
-                        char_uuid,
-                        wire,
-                        response=not self._write_without_response,
+                    await asyncio.wait_for(
+                        client.write_gatt_char(
+                            char_uuid,
+                            wire,
+                            response=not self._write_without_response,
+                        ),
+                        timeout=3.0,
                     )
                     t1 = time.perf_counter()
                     dur_ms = (t1 - t0) * 1000.0
@@ -1252,43 +1893,47 @@ class BleManager:
                     self._recent_writes.append(t1)
                     self._recent_durs_ms.append(dur_ms)
 
-                    # Adaptive FPS backpressure to protect Realtek adapter when BT audio is active or RSSI is weak
+                    # Adaptive FPS backpressure with RSSI ceiling & hysteresis to prevent Realtek TX queue overflow
                     if len(self._recent_durs_ms) >= 10:
                         avg_ms = sum(self._recent_durs_ms) / len(self._recent_durs_ms)
-                        weak_rssi = self.device_rssi is not None and self.device_rssi <= -82
-                        if (avg_ms > 26.0 or (weak_rssi and avg_ms > 17.0)) and (t1 - self._last_throttle_ts) > 4.0:
+                        weak_rssi = self.device_rssi is not None and self.device_rssi <= -84
+                        fps_cap = min(self._target_fps, self._rssi_fps_cap)
+                        if (avg_ms > 28.0 or (weak_rssi and avg_ms > 20.0)) and (t1 - self._last_throttle_ts) > 5.0:
                             self._last_throttle_ts = t1
                             if self._effective_fps > 25:
                                 self._apply_effective_fps(
-                                    max(25, self._effective_fps - 10),
+                                    max(25, self._effective_fps - 5),
                                     f"задержка {avg_ms:.0f} мс",
+                                    level="warn",
                                 )
                         elif (
-                            avg_ms < 10.5
-                            and self._effective_fps < self._target_fps
-                            and (t1 - self._last_throttle_ts) > 10.0
+                            avg_ms < 9.5
+                            and self._effective_fps < fps_cap
+                            and (t1 - self._last_throttle_ts) > 20.0
                         ):
                             self._last_throttle_ts = t1
                             self._apply_effective_fps(
-                                min(self._target_fps, self._effective_fps + 5),
+                                min(fps_cap, self._effective_fps + 5),
                                 "канал стабилен",
+                                level="info",
                             )
 
                 except Exception as exc:
                     if not self._manual_disconnect and self.connected:
                         self._consecutive_write_errors += 1
-                        err_txt = _format_ble_error(exc)
+                        err_txt = (
+                            "Таймаут записи GATT (3с — завис радиоканал)"
+                            if isinstance(exc, (asyncio.TimeoutError, TimeoutError))
+                            else _format_ble_error(exc)
+                        )
                         self.last_error = err_txt
                         self._log_event("warn", f"Ошибка записи GATT ({self._consecutive_write_errors}/3): {err_txt}")
                         self._last_throttle_ts = time.perf_counter()
                         if self._effective_fps > 25:
-                            self._apply_effective_fps(max(25, self._effective_fps - 10), "сбой записи")
+                            self._apply_effective_fps(max(25, self._effective_fps - 10), "сбой записи", level="warn")
                         if not client.is_connected or self._consecutive_write_errors >= 3:
                             self._log_event("error", "Связь нестабильна — принудительный перезапуск соединения")
-                            try:
-                                await client.disconnect()
-                            except Exception:
-                                pass
+                            await self._force_release_bleak_session(client)
                             self._on_disconnected(client)
                     await asyncio.sleep(0.15)
         except asyncio.CancelledError:

@@ -45,6 +45,7 @@ class LuminaBridge(
     }
 
     @JavascriptInterface fun disconnect_device(): String = ctrl.disconnectDevice().toString()
+    @JavascriptInterface fun reset_bluetooth_radio(): String = ctrl.resetBluetoothCache().toString()
     @JavascriptInterface fun get_ble_log(): String = ctrl.ble.getBleLogJson().toString()
     @JavascriptInterface fun clear_ble_log(): String {
         ctrl.ble.clearEvents()

@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import logging.handlers
 import os
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 import webview
 
+from lumina import __version__
 from lumina.api import LuminaController
+from lumina.updates import WindowsUpdates, confirm_startup
 from lumina.hotkeys import DesktopIntegration
 from lumina.icon_art import generate_app_ico
 from lumina.storage import get_config_dir, get_log_path
@@ -69,7 +73,49 @@ def _setup_logging() -> None:
 
     sys.excepthook = _excepthook
     threading.excepthook = _thread_excepthook
-    logging.getLogger("leeeed").info("=== leeeed v4.1.0 starting (log: %s) ===", log_path)
+    logging.getLogger("leeeed").info("=== leeeed v%s starting (log: %s) ===", __version__, log_path)
+
+
+_INSTANCE_MUTEX_HANDLE = None
+
+
+def _acquire_single_instance_or_activate() -> bool:
+    """Prevents duplicate leeeed.exe instances fighting over BLE; wakes existing tray window instead."""
+    global _INSTANCE_MUTEX_HANDLE
+    if sys.platform != "win32":
+        return True
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, "Local\\leeeed_SingleInstance_v4")
+        err = ctypes.get_last_error()
+        _INSTANCE_MUTEX_HANDLE = handle
+        if err == 183:  # ERROR_ALREADY_EXISTS
+            port = 18477
+            try:
+                cfg_path = get_config_dir() / "config.json"
+                if cfg_path.exists():
+                    port = int(json.loads(cfg_path.read_text(encoding="utf-8")).get("wifi_remote_port", 18477))
+            except Exception:
+                pass
+            try:
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/show", data=b"", method="POST")
+                with urllib.request.urlopen(req, timeout=1.2):
+                    pass
+            except Exception:
+                try:
+                    user32 = ctypes.windll.user32
+                    hwnd = int(user32.FindWindowW(None, "leeeed") or 0)
+                    if hwnd:
+                        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                        user32.SetForegroundWindow(hwnd)
+                except Exception:
+                    pass
+            return False
+    except Exception:
+        pass
+    return True
 
 
 _setup_logging()
@@ -242,6 +288,9 @@ def _apply_win11_round_corners(window_title: str) -> None:
 
 
 def main() -> None:
+    if not _acquire_single_instance_or_activate():
+        logging.getLogger("leeeed").info("Другой экземпляр leeeed уже запущен — активирую существующее окно и выхожу.")
+        return
     _set_windows_app_id("leeeed.SmartLED.App")
     ico_path = _resolve_icon_path()
     controller = LuminaController()
@@ -272,7 +321,10 @@ def main() -> None:
             logging.getLogger("leeeed").warning("Overlay toggle failed: %s", exc)
 
     def quit_app() -> None:
+        if window_holder["quitting"]:
+            return
         window_holder["quitting"] = True
+        logging.getLogger("pywebview").setLevel(logging.CRITICAL)
         desktop.shutdown()
         controller.shutdown()
         for key in ("overlay", "window"):
@@ -297,10 +349,17 @@ def main() -> None:
         on_tray_color=desktop.update_tray_color,
         set_hotkeys=desktop.set_hotkeys_enabled,
         on_toggle_overlay=toggle_overlay,
+        on_show_window=show_window,
     )
     desktop.start_tray()
 
     bridge = _JsBridge(controller)
+    if sys.platform == "win32":
+        updates = WindowsUpdates(controller.storage, quit_app)
+        bridge.check_for_updates = updates.check_for_updates
+        bridge.install_update = updates.install_update
+        bridge.update_progress = updates.update_progress
+        bridge.confirm_startup = confirm_startup
     index_path = _web_dir() / "index.html"
     win_title = "leeeed"
     window = webview.create_window(
@@ -324,7 +383,7 @@ def main() -> None:
         overlay_win = webview.create_window(
             title="leeeed · Быстрый пульт",
             url=overlay_path.as_uri(),
-            js_api=bridge,
+            js_api=_JsBridge(controller),
             width=ov_w,
             height=ov_h,
             x=ov_x,
@@ -354,12 +413,16 @@ def main() -> None:
     threading.Timer(0.15, apply_chrome_once).start()
 
     def on_closing() -> bool:
-        if not window_holder["quitting"] and controller.storage.data.get("minimize_to_tray", True):
+        if window_holder["quitting"]:
+            return True
+        if controller.storage.data.get("minimize_to_tray", True):
             try:
                 window.hide()
             except Exception:
                 pass
             return False
+        window_holder["quitting"] = True
+        logging.getLogger("pywebview").setLevel(logging.CRITICAL)
         desktop.shutdown()
         controller.shutdown()
         return True

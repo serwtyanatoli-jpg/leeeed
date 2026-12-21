@@ -11,6 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, List, Optional
 
+from . import __version__
+
 log = logging.getLogger("lumina.wifi")
 
 DISCOVERY_PORT = 18478
@@ -22,6 +24,7 @@ ALLOWED_METHODS = {
     "connect_device",
     "disconnect_device",
     "reset_bluetooth_radio",
+    "hard_reset_bluetooth",
     "get_ble_log",
     "clear_ble_log",
     "open_log_folder",
@@ -200,7 +203,7 @@ class WifiRemoteServer:
 
                 # Yandex Smart Home health check & OAuth2 Authorize
                 if path in ("/yandex", "/yandex/v1.0"):
-                    self._send_json({"status": "ok", "app": "leeeed", "version": "4.1.0"})
+                    self._send_json({"status": "ok", "app": "leeeed", "version": __version__})
                     return
                 if path == "/yandex/oauth/authorize":
                     self._send_html(ctrl.alice.render_oauth_page(q))
@@ -220,7 +223,7 @@ class WifiRemoteServer:
                 if path == "/api/ping":
                     info = server_ref.get_info()
                     info["app"] = "leeeed"
-                    info["version"] = "4.1.0"
+                    info["version"] = __version__
                     info["device_name"] = ctrl.ble.device_name or "ELK-BLEDOM"
                     info["ble_connected"] = ctrl.ble.connected
                     self._send_json(info)
@@ -295,6 +298,14 @@ class WifiRemoteServer:
                     self._send_json(payload, code)
                     return
 
+                if path == "/api/show":
+                    if self.client_address[0] in ("127.0.0.1", "::1"):
+                        shown = ctrl.request_show_window() if hasattr(ctrl, "request_show_window") else False
+                        self._send_json({"ok": True, "shown": shown})
+                    else:
+                        self._send_json({"error": "Forbidden"}, 403)
+                    return
+
                 if path != "/api/call":
                     self.send_error(404)
                     return
@@ -347,7 +358,7 @@ class WifiRemoteServer:
                         reply = json.dumps(
                             {
                                 "app": "leeeed",
-                                "version": "3.0.0",
+                                "version": __version__,
                                 "host": socket.gethostname(),
                                 "ip": ips[0] if ips else "",
                                 "port": self.port,

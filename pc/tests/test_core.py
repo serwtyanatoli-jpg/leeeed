@@ -10,7 +10,7 @@ import numpy as np
 
 from lumina import protocol
 from lumina.audio_sync import AUDIO_PALETTES, AUDIO_REACTION_MODES, AudioDspProcessor
-from lumina.ble_manager import _extract_winrt_adv_meta
+from lumina.ble_manager import BleManager, _extract_winrt_adv_meta, compute_adaptive_fps_ceiling
 from lumina.circadian import compute_circadian_rgb, compute_sunrise_rgb
 from lumina.effects import ProceduralState, evaluate_generator, evaluate_timeline, kelvin_to_rgb
 
@@ -245,6 +245,101 @@ def test_yandex_smart_home_endpoints():
         srv.stop()
 
 
+def test_ble_resilience_v42():
+    import asyncio
+    # Weak RSSI adaptive FPS ceiling prevents Realtek RTL8761B TX queue drops
+    assert compute_adaptive_fps_ceiling(50, None) == 50
+    assert compute_adaptive_fps_ceiling(50, -72) == 50
+    assert compute_adaptive_fps_ceiling(50, -85) == 40
+    assert compute_adaptive_fps_ceiling(50, -90) == 35
+    assert compute_adaptive_fps_ceiling(30, -92) == 30
+
+    # Verify Watchdog resumes cleanly if BT reset fails to immediately reconnect (Bug #2 regression test)
+    bm = BleManager()
+    try:
+        bm.device_address = "BE:37:3E:00:1C:D2"
+        bm.device_name = "ELK-BLEDOM"
+        bm.auto_reconnect = True
+        st = bm.get_status()
+        assert "gatt_deadlock" in st and "can_hard_reset_bt" in st and "adapter_name" in st
+
+        watchdog_started = {"called": False}
+
+        async def fake_cycle():
+            return True, "ok"
+
+        async def fake_connect(*_a, **_kw):
+            return bm.get_status()
+
+        def fake_ensure(initial_immediate: bool = False):
+            watchdog_started["called"] = True
+
+        bm._do_radio_cycle_locked = fake_cycle  # type: ignore[method-assign]
+        bm._connect_locked = fake_connect  # type: ignore[method-assign]
+        bm._ensure_watchdog_running = fake_ensure  # type: ignore[method-assign]
+
+        fut = asyncio.run_coroutine_threadsafe(bm._reset_bt_async(reconnect_after=True), bm._loop)
+        res = fut.result(timeout=5.0)
+        assert res["ok"] is True
+        assert watchdog_started["called"] is True, "Watchdog MUST resume after failed post-reset reconnect!"
+    finally:
+        bm.shutdown()
+
+
+def test_bt_adapter_parsing_and_hard_reset_v421():
+    from lumina.ble_manager import (
+        build_hard_reset_ps1,
+        parse_hard_reset_output,
+        parse_pnputil_bt_adapters,
+        parse_winrt_device_id_to_pnp_instance_id,
+    )
+
+    assert (
+        parse_winrt_device_id_to_pnp_instance_id(
+            r"\\?\USB#VID_0BDA&PID_8771#00E04C239987#{92383b0e-f90e-4ac9-8d44-8c2d0d0ebda2}"
+        )
+        == r"USB\VID_0BDA&PID_8771\00E04C239987"
+    )
+    assert parse_winrt_device_id_to_pnp_instance_id(r"\\?\BTH#MS_BTHBRB#7&1#{1234}") == ""
+    assert parse_winrt_device_id_to_pnp_instance_id("") == ""
+
+    sample_pnputil = """
+Instance ID:                BTH\\MS_BTHBRB\\7&155ac7c&0&1
+Device Description:         Microsoft Bluetooth Enumerator
+
+Instance ID:                USB\\VID_0BDA&PID_8771\\00E04C239987
+Device Description:         Realtek Bluetooth 5.0 Adapter
+Class Name:                 Bluetooth
+"""
+    parsed_pnp = parse_pnputil_bt_adapters(sample_pnputil)
+    assert len(parsed_pnp) == 1
+    assert parsed_pnp[0][0] == r"USB\VID_0BDA&PID_8771\00E04C239987"
+    assert "Realtek" in parsed_pnp[0][1]
+
+    rep_ok = parse_hard_reset_output(
+        "\ufeffADAPTER_COUNT=1\nRESET_OK=USB\\VID_0BDA&PID_8771\\00E04C239987|Realtek Bluetooth 5.0 Adapter|OK\nBTHSERV=Running\n"
+    )
+    assert rep_ok["adapter_count"] == 1
+    assert len(rep_ok["reset_ok"]) == 1
+    assert rep_ok["bthserv"] == "Running"
+
+    rep_empty = parse_hard_reset_output("ADAPTER_COUNT=0\nBTHSERV=Running\n")
+    assert rep_empty["adapter_count"] == 0
+    assert len(rep_empty["reset_ok"]) == 0
+
+    ps_seeded = build_hard_reset_ps1(
+        [(r"USB\VID_0BDA&PID_8771\00E04C239987", "Realtek Bluetooth 5.0 Adapter")],
+        r"C:\Temp\out.txt",
+    )
+    assert "pnputil /disable-device" in ps_seeded
+    assert "pnputil /enable-device" in ps_seeded
+    assert "Start-Sleep -Seconds 3" in ps_seeded
+    assert r"USB\VID_0BDA&PID_8771\00E04C239987" in ps_seeded
+
+    ps_empty = build_hard_reset_ps1([], r"C:\Temp\out.txt")
+    assert "Get-PnpDevice -Class Bluetooth" in ps_empty
+
+
 if __name__ == "__main__":
     test_protocol_packets()
     test_calibration()
@@ -253,4 +348,6 @@ if __name__ == "__main__":
     test_multi_protocol_and_winrt_meta()
     test_audio_dsp_12_modes_and_kick_snare()
     test_yandex_smart_home_endpoints()
+    test_ble_resilience_v42()
+    test_bt_adapter_parsing_and_hard_reset_v421()
     print("ALL UNIT TESTS PASSED!")

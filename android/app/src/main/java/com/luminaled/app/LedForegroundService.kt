@@ -152,6 +152,7 @@ class AndroidLuminaController(private val ctx: Context) {
     }
 
     private fun syncControllerTime() {
+        if (ble.protocolName != "elk") return
         val c = Calendar.getInstance()
         val wd = c.get(Calendar.DAY_OF_WEEK) - 1
         ble.sendCommand(
@@ -259,18 +260,41 @@ class AndroidLuminaController(private val ctx: Context) {
                 .putString("last_name", lastDeviceName)
                 .apply()
             syncControllerTime()
-            if (power && mode == "solid") {
-                val (or, og, ob) = calibration.applyFloat(
-                    solidRgb.first / 255.0,
-                    solidRgb.second / 255.0,
-                    solidRgb.third / 255.0,
-                    brightness.toDouble()
-                )
-                ble.sendColorFast(or, og, ob, force = true)
+            if (power) {
+                ble.sendCommand(BleProtocol.cmdPower(true, ble.introDevice, ble.protocolName))
+                when (mode) {
+                    "hardware_mode" -> {
+                        hwBrightnessDirty = true
+                        ble.sendCommand(BleProtocol.cmdBrightness(brightness, ble.protocolName))
+                        ble.sendCommand(BleProtocol.cmdMode(activeHwMode, ble.protocolName))
+                        ble.sendCommand(BleProtocol.cmdModeSpeed(hwSpeed, ble.protocolName))
+                    }
+                    "circadian" -> {
+                        hwBrightnessDirty = false
+                        ble.sendCommand(BleProtocol.cmdBrightness(100, ble.protocolName))
+                        val (rgb, _) = ColorMath.computeCircadian()
+                        val (or, og, ob) = calibration.applyFloat(rgb.first / 255.0, rgb.second / 255.0, rgb.third / 255.0, brightness.toDouble())
+                        ble.sendColorFast(or, og, ob, force = true)
+                    }
+                    else -> {
+                        hwBrightnessDirty = false
+                        ble.sendCommand(BleProtocol.cmdBrightness(100, ble.protocolName))
+                        val src = if (mode == "solid") solidRgb else currentRgb
+                        val (or, og, ob) = calibration.applyFloat(src.first / 255.0, src.second / 255.0, src.third / 255.0, brightness.toDouble())
+                        ble.sendColorFast(or, og, ob, force = true)
+                    }
+                }
+            } else {
+                ble.sendCommand(BleProtocol.cmdPower(false, ble.introDevice, ble.protocolName))
             }
             onConnectCallback?.invoke(true, "Подключено к $lastDeviceName!")
         }
         return ble.getStatusJson()
+    }
+
+    fun resetBluetoothCache(): JSONObject {
+        LedForegroundService.ensureRunning(ctx, withMic = false)
+        return ble.resetCacheAndReconnect()
     }
 
     fun disconnectDevice(): JSONObject {
@@ -697,7 +721,7 @@ class AndroidLuminaController(private val ctx: Context) {
         }
         return JSONObject().apply {
             put("app", "leeeed")
-            put("version", "4.1.0")
+            put("version", "4.2.1")
             put("power", power)
             put("mode", mode)
             put("brightness", brightness)

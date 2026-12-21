@@ -19,6 +19,13 @@ python pc\run.py
 python pc\tests\test_core.py
 ```
 
+## Выпуск обновления для Windows
+
+1. Обновите `__version__` в `pc/lumina/__init__.py` и опишите изменения в `CHANGELOG.md`. Формат версии — три целых числа, например `4.3.1`.
+2. Запустите `python pc/tests/test_updates.py` и в PowerShell на Windows выполните `.\pc\tests\test_updater.ps1`. Тест замены и отката использует временные файлы и отдельный ключ.
+3. Из профиля Windows владельца ключа выполните `.\pc\build_exe.ps1 -Sign`. Сборка использует контейнер RSA `leeeed.windows.releases.v1` текущего пользователя и сверяет его с `pc/release-public.xml`. Храните резервную копию ключа в защищённом месте. Обычная сборка без `-Sign` подходит для разработки.
+4. Создайте черновик GitHub Release с тегом `v4.3.1` для версии `4.3.1`. Приложите `pc/dist/leeeed.exe` и `pc/dist/leeeed.exe.sig` из одной сборки, заполните описание и опубликуйте как последний стабильный выпуск. Подпись охватывает версию и SHA-256 всего EXE. Изменение файла после сборки делает подпись недействительной.
+
 ## Добавление нового BLE LED-протокола
 
 1. Добавьте UUID сервисов/характеристик и префиксы имён в `pc/lumina/protocol.py` (и при возможности зеркально в `android/app/src/main/java/com/luminaled/app/BleProtocol.kt`).

@@ -1,6 +1,8 @@
 """Central controller and JS-Python bridge API for leeeed 3.0 PC."""
 from __future__ import annotations
 
+from . import __version__
+
 import datetime
 import logging
 import math
@@ -163,6 +165,7 @@ class LuminaController:
         self._pre_idle_brightness: Optional[int] = None
         self._pre_idle_power: Optional[bool] = None
         self._overlay_toggler: Optional[Callable[[], None]] = None
+        self._show_window_cb: Optional[Callable[[], None]] = None
 
         self.ble = BleManager(on_connected=self._on_ble_connected)
         self.ble.auto_reconnect = bool(self.storage.data.get("auto_reconnect", True))
@@ -241,11 +244,22 @@ class LuminaController:
         on_tray_color: Callable[[Tuple[int, int, int]], None],
         set_hotkeys: Callable[[bool], None],
         on_toggle_overlay: Optional[Callable[[], None]] = None,
+        on_show_window: Optional[Callable[[], None]] = None,
     ) -> None:
         self._on_tray_color = on_tray_color
         self._hotkey_setter = set_hotkeys
         self._overlay_toggler = on_toggle_overlay
+        self._show_window_cb = on_show_window
         set_hotkeys(bool(self.storage.data.get("hotkeys_enabled", True)))
+
+    def request_show_window(self) -> bool:
+        if self._show_window_cb:
+            try:
+                self._show_window_cb()
+                return True
+            except Exception:
+                pass
+        return False
 
     def _auto_connect_boot(self) -> None:
         time.sleep(0.8)
@@ -265,26 +279,46 @@ class LuminaController:
                     self.storage.data["last_device_name"] = self.ble.device_name
                 self.storage.save_debounced()
             self._sync_controller_time()
-            time.sleep(0.08)
-            if self.power and self.ble.connected:
-                if self.mode == "solid":
-                    out_r, out_g, out_b = self.calibration.apply_float(
-                        self.solid_rgb[0] / 255.0,
-                        self.solid_rgb[1] / 255.0,
-                        self.solid_rgb[2] / 255.0,
-                        float(self.brightness),
-                    )
-                    self.ble.send_color_fast(out_r, out_g, out_b, force=True)
-                elif self.mode == "hardware_mode":
+            time.sleep(0.06)
+            if not self.ble.connected:
+                return
+            if self.power:
+                # Ensure freshly power-cycled strip is awake and hardware brightness is 100% for RGB streaming
+                self.ble.send_power(True)
+                time.sleep(0.05)
+                if self.mode == "hardware_mode":
+                    self._hw_brightness_dirty = True
                     self.ble.send_brightness(self.brightness)
                     self.ble.send_mode(self.active_hw_mode)
                     self.ble.send_mode_speed(self.hw_speed)
-                elif self.mode == "circadian":
-                    r, g, b, _ = compute_circadian_rgb()
-                    out_r, out_g, out_b = self.calibration.apply_float(
-                        r / 255.0, g / 255.0, b / 255.0, float(self.brightness)
-                    )
-                    self.ble.send_color_fast(out_r, out_g, out_b, force=True)
+                else:
+                    self._hw_brightness_dirty = False
+                    self.ble.send_brightness(100)
+                    time.sleep(0.04)
+                    if self.mode == "solid":
+                        out_r, out_g, out_b = self.calibration.apply_float(
+                            self.solid_rgb[0] / 255.0,
+                            self.solid_rgb[1] / 255.0,
+                            self.solid_rgb[2] / 255.0,
+                            float(self.brightness),
+                        )
+                        self.ble.send_color_fast(out_r, out_g, out_b, force=True)
+                    elif self.mode == "circadian":
+                        r, g, b, _ = compute_circadian_rgb()
+                        out_r, out_g, out_b = self.calibration.apply_float(
+                            r / 255.0, g / 255.0, b / 255.0, float(self.brightness)
+                        )
+                        self.ble.send_color_fast(out_r, out_g, out_b, force=True)
+                    else:
+                        out_r, out_g, out_b = self.calibration.apply_float(
+                            self.current_rgbf[0],
+                            self.current_rgbf[1],
+                            self.current_rgbf[2],
+                            float(self.brightness),
+                        )
+                        self.ble.send_color_fast(out_r, out_g, out_b, force=True)
+            else:
+                self.ble.send_power(False)
         except Exception as exc:
             log.warning("Post-connect restore error: %s", exc)
 
@@ -470,7 +504,7 @@ class LuminaController:
     def get_full_state(self) -> dict:
         return {
             "app": "leeeed",
-            "version": "4.1.0",
+            "version": __version__,
             "power": self.power,
             "mode": self.mode,
             "brightness": self.brightness,
@@ -572,6 +606,10 @@ class LuminaController:
     def reset_bluetooth_radio(self) -> dict:
         self._connect_requested = True
         return self.ble.reset_bluetooth_radio(reconnect_after=True)
+
+    def hard_reset_bluetooth(self) -> dict:
+        self._connect_requested = True
+        return self.ble.hard_reset_bluetooth_usb(reconnect_after=True)
 
     def get_ble_log(self) -> dict:
         return {
@@ -1033,6 +1071,8 @@ class LuminaController:
 
     def trigger_light_alert(self, color_hex: str = "#00aaff", pulses: int = 2) -> dict:
         """Non-destructive silky alert wave over any running mode — auto-returns smoothly!"""
+        if not self.ble.connected:
+            return {"ok": False, "skipped": "offline", "color": color_hex, "pulses": pulses}
         def _run() -> None:
             if not self._alert_lock.acquire(blocking=False):
                 return

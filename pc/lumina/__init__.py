@@ -1,2 +1,2 @@
 """LuminaLED — Smart BLE RGB Controller for PC."""
-__version__ = "1.0.0"
+__version__ = "4.3.0"
