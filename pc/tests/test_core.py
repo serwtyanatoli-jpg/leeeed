@@ -2,6 +2,7 @@
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -278,8 +279,10 @@ def test_ble_resilience_v42():
         bm._connect_locked = fake_connect  # type: ignore[method-assign]
         bm._ensure_watchdog_running = fake_ensure  # type: ignore[method-assign]
 
-        fut = asyncio.run_coroutine_threadsafe(bm._reset_bt_async(reconnect_after=True), bm._loop)
-        res = fut.result(timeout=5.0)
+        # The simulated radio must also be available on CI hosts without WinRT.
+        with patch("lumina.ble_manager._HAS_WINRT_RADIO", True):
+            fut = asyncio.run_coroutine_threadsafe(bm._reset_bt_async(reconnect_after=True), bm._loop)
+            res = fut.result(timeout=5.0)
         assert res["ok"] is True
         assert watchdog_started["called"] is True, "Watchdog MUST resume after failed post-reset reconnect!"
     finally:
