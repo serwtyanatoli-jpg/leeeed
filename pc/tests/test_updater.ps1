@@ -20,6 +20,12 @@ using System.IO;
 using System.Diagnostics;
 using System.Threading;
 class Fixture {
+    static void RecordStartup(string result) {
+        using (var app = Process.GetCurrentProcess())
+            File.WriteAllLines("started.tmp", new[] { result, app.Id.ToString() });
+        File.Move("started.tmp", "started");
+    }
+
     static int Main(string[] args) {
         string config = Path.Combine(Environment.GetEnvironmentVariable("APPDATA"), "LuminaLED", "config.json");
 #if NEW
@@ -30,11 +36,11 @@ class Fixture {
         using (var ready = EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("LEEEED_READY_EVENT")))
             ready.Set();
         Thread.Sleep(2600);
-        File.WriteAllText("started", Environment.GetEnvironmentVariable("LEEEED_UPDATE_RESULT"));
+        RecordStartup(Environment.GetEnvironmentVariable("LEEEED_UPDATE_RESULT"));
         return 0;
 #else
         if (Environment.GetEnvironmentVariable("LEEEED_UPDATE_RESULT") == "rollback") {
-            File.WriteAllText("started", "rollback");
+            RecordStartup("rollback");
             return 0;
         }
         var pid = Process.GetCurrentProcess().Id;
@@ -82,7 +88,12 @@ class Fixture {
                 Get-Content '.\LuminaLED\leeeed.log' -ErrorAction SilentlyContinue | Out-Host
                 throw "No startup confirmation in $case"
             }
-            if ((Get-Content started -Raw) -ne $expected) { throw "Wrong result in $case" }
+            $result, $appId = Get-Content -LiteralPath 'started'
+            if ($result -ne $expected) { throw "Wrong result in $case" }
+            $app = Get-Process -Id ([int]$appId) -ErrorAction SilentlyContinue
+            if ($app -and $app.Path -eq "$root\My LED.exe" -and -not $app.WaitForExit(10000)) {
+                throw "Fixture did not exit in $case"
+            }
             Remove-Item -LiteralPath 'started'
         }
         $image = if ($case -eq 'success') { 'new.exe' } else { 'old.exe' }

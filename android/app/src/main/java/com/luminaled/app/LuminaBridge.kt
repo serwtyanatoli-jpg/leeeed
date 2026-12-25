@@ -100,6 +100,15 @@ class LuminaBridge(
     @JavascriptInterface fun configure_alarm(enabled: Boolean, timeStr: String, durMin: Int, daysMask: Int): String =
         ctrl.configureAlarm(enabled, timeStr, durMin, daysMask).toString()
     @JavascriptInterface fun preview_sunrise(): String = ctrl.previewSunrise().toString()
+    @JavascriptInterface fun configure_music_studio(config: String): String = ctrl.configureMusicStudio(JSONObject(config)).toString()
+    @JavascriptInterface fun connect_studio_strip(address: String): String {
+        var result = "{}"
+        activity.ensureBlePermissions { result = ctrl.connectStudioStrip(address).toString() }
+        return result
+    }
+    @JavascriptInterface fun toggle_studio_screen() { activity.toggleStudioScreen() }
+    @JavascriptInterface fun get_studio_links(): String = ctrl.getStudioLinks().toString()
+    @JavascriptInterface fun music_capture(action: String): String = ctrl.musicCapture(action).toString()
     @JavascriptInterface fun cancel_sunrise(): String = ctrl.cancelSunrise().toString()
     @JavascriptInterface fun send_hardware_timer(hour: Int, minute: Int, turnOn: Boolean, weeksMask: Int, enabled: Boolean): String =
         ctrl.sendHardwareTimer(hour, minute, turnOn, weeksMask, enabled).toString()

@@ -19,6 +19,7 @@ from .ambilight import AmbilightEngine, pick_pixel_under_cursor
 from .audio_sync import AudioSyncEngine
 from .ble_manager import BleManager
 from .circadian import AutomationManager, compute_circadian_rgb, get_circadian_curve_points
+from .music_studio import MAC, MusicStudio
 from .smart_pc import (
     LiveWeatherEngine,
     PcTelemetryEngine,
@@ -171,11 +172,15 @@ class LuminaController:
         self.ble.auto_reconnect = bool(self.storage.data.get("auto_reconnect", True))
         self.ble.auto_bt_reset = bool(self.storage.data.get("auto_bt_reset", False))
         self.ble.set_target_fps(int(self.storage.data.get("ble_fps", 50)))
+        self.studio = MusicStudio(self.storage.data.get("music_studio"))
+        self._studio_links = {}
+        self._studio_link_power = {}
+        self._studio_link_lock = threading.RLock()
 
         self._fader = _SolidTransitionRunner(self._emit_fader_frame)
         self.effects = EffectRunner(on_rgb_float=self._emit_software_rgbf, fps=50.0)
-        self.ambilight = AmbilightEngine(on_rgb_float=self._emit_software_rgbf)
-        self.audio = AudioSyncEngine(on_rgb=self._emit_software_rgb)
+        self.ambilight = AmbilightEngine(on_rgb_float=self._on_screen_frame)
+        self.audio = AudioSyncEngine(on_rgb=self._emit_software_rgb, on_frame=self._on_music_frame)
         self.pc_monitor = PcTelemetryEngine(on_rgb_float=self._emit_software_rgbf)
         self.reactive = ReactiveInputEngine(on_rgb_float=self._emit_software_rgbf)
         self.weather = LiveWeatherEngine(on_rgb_float=self._emit_software_rgbf)
@@ -342,6 +347,7 @@ class LuminaController:
         self.effects.stop()
         self.ambilight.stop()
         self.audio.stop()
+        self.studio.reset()
         self.pc_monitor.stop()
         self.reactive.stop()
         self.weather.stop()
@@ -360,6 +366,8 @@ class LuminaController:
             return
         out_r, out_g, out_b = self.calibration.apply_float(r_f, g_f, b_f, bri)
         self.ble.send_color_fast(out_r, out_g, out_b)
+        if self.power:
+            self._emit_studio_links((r_f * 255, g_f * 255, b_f * 255), time.monotonic())
         now = time.monotonic()
         if self._on_tray_color and now - self._last_tray_update > 0.45:
             self._last_tray_update = now
@@ -377,20 +385,122 @@ class LuminaController:
             else:
                 self._xfade_dur_s = 0.0
 
+        now = time.monotonic()
+        source = (r_f * 255, g_f * 255, b_f * 255)
+        if self.mode != "solid":
+            r_f, g_f, b_f = (c / 255 for c in self.studio.limit(source, now))
         self.current_rgbf = (r_f, g_f, b_f)
         self.current_rgb = rgbf_to_rgb(self.current_rgbf)
         if self._alert_active:
             return
         out_r, out_g, out_b = self.calibration.apply_float(r_f, g_f, b_f, float(self.brightness))
         self.ble.send_color_fast(out_r, out_g, out_b)
+        self._emit_studio_links(source, now)
 
-        now = time.monotonic()
         if self._on_tray_color and now - self._last_tray_update > 0.45:
             self._last_tray_update = now
             self._on_tray_color(self.current_rgb)
 
     def _emit_software_rgb(self, r: int, g: int, b: int) -> None:
         self._emit_software_rgbf(r / 255.0, g / 255.0, b / 255.0)
+
+    def _on_screen_frame(self, r, g, b):
+        if self.power and self.mode in ("audio", "ambilight"):
+            self.studio.set_screen((r, g, b))
+            if self.mode == "ambilight":
+                self._emit_software_rgbf(r, g, b)
+
+    def _on_music_frame(self, rgb, telemetry, solo):
+        if not self.power or self.mode != "audio":
+            return
+        now = time.monotonic()
+        rgb, levels = self.studio.render(rgb, telemetry, now, solo)
+        self._emit_software_rgb(*rgb)
+        self.studio.sample(self.current_rgb, levels, now)
+
+    def _emit_studio_links(self, rgb, now):
+        with self._studio_link_lock:
+            for strip in self.studio.config["strips"]:
+                address = strip["address"]
+                link = self._studio_links.get(address)
+                if link is None or not link.connected:
+                    continue
+                if not self._studio_link_power.get(address):
+                    link.send_power(True)
+                    self._studio_link_power[address] = True
+                color = self.studio.routed_color(address, strip["role"], strip["delay_ms"],
+                                                 rgb, now, self.mode)
+                if color is not None:
+                    link.send_color_fast(*self.calibration.apply_float(
+                        *(c / 255 for c in color), float(self.brightness)))
+
+    def _power_studio_links(self, power):
+        with self._studio_link_lock:
+            for address, link in self._studio_links.items():
+                if link.connected:
+                    link.send_power(power)
+                    self._studio_link_power[address] = power
+
+    def configure_music_studio(self, config: dict) -> dict:
+        before = self.studio.config
+        with self._studio_link_lock:
+            saved = self.studio.configure(config)
+            addresses = {strip["address"] for strip in saved["strips"]}
+            removed = [self._studio_links.pop(a) for a in list(self._studio_links) if a not in addresses]
+            self._studio_link_power = {a: on for a, on in self._studio_link_power.items() if a in addresses}
+            self.storage.data["music_studio"] = saved
+            self.storage.save_debounced()
+        for link in removed:
+            link.shutdown()
+        if self.mode == "audio" and self.power and self._studio_uses_screen(before) != self._studio_uses_screen(saved):
+            if self._studio_uses_screen(saved):
+                self.ambilight.start()
+            else:
+                self.ambilight.stop()
+                self.studio.set_screen(None)
+        return saved
+
+    @staticmethod
+    def _studio_uses_screen(config):
+        return bool(config["screen_mix"] or any(s["role"] == "screen" for s in config["strips"]))
+
+    def connect_studio_strip(self, address: str) -> dict:
+        address = address.upper()
+        with self._studio_link_lock:
+            strip = next((s for s in self.studio.config["strips"] if s["address"] == address), None)
+            if not strip or address == (self.ble.device_address or "").upper():
+                return {"error": "Выберите дополнительную ленту"}
+            existing = self._studio_links.get(address)
+            if existing and (existing.connected or existing.connecting):
+                return existing.get_status()
+            if existing is None:
+                def ready():
+                    with self._studio_link_lock:
+                        if self._studio_links.get(address) is not link:
+                            return
+                        link.send_power(self.power)
+                        self._studio_link_power[address] = self.power
+                        link.send_brightness(100)
+                        if self.power:
+                            link.send_color_fast(*self.calibration.apply_float(
+                                *self.current_rgbf, float(self.brightness)), force=True)
+                link = BleManager(on_connected=ready)
+                link.auto_bt_reset = False
+                link.set_target_fps(30)
+                self._studio_links[address] = link
+            else:
+                link = existing
+            link.start_background_watchdog(address, strip["name"])
+        return {"connecting": True}
+
+    def get_studio_links(self):
+        with self._studio_link_lock:
+            return {address: link.get_status() for address, link in self._studio_links.items()}
+
+    def music_capture(self, action):
+        if action == "start" and (not self.power or not self.audio.is_running()):
+            return {"error": "Включите цветомузыку для записи"}
+        return self.studio.capture(action)
 
     def _on_automation_rgb(self, r: int, g: int, b: int, bri: Optional[int]) -> None:
         if bri is not None:
@@ -519,6 +629,7 @@ class LuminaController:
             "ble": self.ble.get_status(),
             "ambilight": self.ambilight.get_config(),
             "audio": self.audio.get_config(),
+            "music_studio": self.studio.config,
             "automation": self.automation.get_state(),
             "pc_monitor": self.pc_monitor.get_config(),
             "reactive": self.reactive.get_config(),
@@ -591,6 +702,12 @@ class LuminaController:
         return self.ble.scan(timeout=5.0, show_all=bool(show_all))
 
     def connect_device(self, address: str, name: str = "") -> dict:
+        if MAC.fullmatch(address.upper()):
+            with self._studio_link_lock:
+                previous = self._studio_links.pop(address.upper(), None)
+                self._studio_link_power.pop(address.upper(), None)
+            if previous:
+                previous.shutdown()
         self._connect_requested = True
         res = self.ble.connect(address, name, timeout=20.0)
         if res.get("connected"):
@@ -648,6 +765,7 @@ class LuminaController:
     def set_power(self, on: bool) -> dict:
         want = bool(on)
         self.power = want
+        self._power_studio_links(want)
         if not want:
             self.effects.stop()
             self.ambilight.stop()
@@ -880,10 +998,14 @@ class LuminaController:
 
     def start_audio(self) -> dict:
         self._ensure_software_mode_prep()
+        self.studio.reset(clear_history=True)
         self._begin_crossfade(240)
         self.power = True
         self.mode = "audio"
         self.active_scene_id = None
+        self._power_studio_links(True)
+        if self._studio_uses_screen(self.studio.config):
+            self.ambilight.start()
         self.audio.start()
         return self.get_live_tick()
 
@@ -1235,3 +1357,9 @@ class LuminaController:
         self.wifi.stop()
         self.automation.shutdown()
         self.ble.shutdown()
+        with self._studio_link_lock:
+            links = list(self._studio_links.values())
+            self._studio_links.clear()
+            self._studio_link_power.clear()
+        for link in links:
+            link.shutdown()

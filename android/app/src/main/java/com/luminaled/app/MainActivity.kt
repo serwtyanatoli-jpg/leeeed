@@ -2,12 +2,17 @@ package com.luminaled.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,6 +26,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ctrl: AndroidLuminaController
     private var pendingBleAction: (() -> Unit)? = null
     private var pendingMicAction: (() -> Unit)? = null
+    private var fileSelection: ValueCallback<Array<Uri>>? = null
+
+    private val openStudioImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        fileSelection?.onReceiveValue(uri?.let { arrayOf(it) })
+        fileSelection = null
+    }
+
+    private val screenConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null && ctrl.canCaptureStudioScreen()) {
+            runCatching { StudioScreenService.start(this, data) }
+                .onFailure { toastJs("Не удалось запустить захват экрана") }
+        }
+    }
 
     private val blePermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -64,7 +83,17 @@ class MainActivity : AppCompatActivity() {
             settings.useWideViewPort = false
             settings.loadWithOverviewMode = false
             webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>,
+                                               params: FileChooserParams): Boolean {
+                    if (view.url != "file:///android_asset/web/index.html" &&
+                        view.url?.startsWith("file:///android_asset/web/index.html#") != true) return false
+                    fileSelection?.onReceiveValue(null)
+                    fileSelection = callback
+                    openStudioImage.launch("image/*")
+                    return true
+                }
+            }
         }
         webView.addJavascriptInterface(LuminaBridge(this, webView, ctrl), "LuminaNative")
         setContentView(webView)
@@ -116,6 +145,20 @@ class MainActivity : AppCompatActivity() {
             pendingMicAction = onGranted
             runOnUiThread { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) }
         }
+    }
+
+    fun toggleStudioScreen() = runOnUiThread {
+        when {
+            ctrl.studioScreenActive -> StudioScreenService.stop(this)
+            !ctrl.canCaptureStudioScreen() -> toastJs("Включите цветомузыку и настройте вклад экрана или роль ленты")
+            else -> screenConsent.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+        }
+    }
+
+    override fun onDestroy() {
+        fileSelection?.onReceiveValue(null)
+        fileSelection = null
+        super.onDestroy()
     }
 
     fun exitAppCleanly() {

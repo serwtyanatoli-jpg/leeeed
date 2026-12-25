@@ -2199,7 +2199,7 @@ input[type="checkbox"]:not(.switch input) {
   border-color: rgba(var(--live-rgb), 0.65);
 }
 
-/* ==================== TAB 7: DEVICE SUB-TABS & QR ==================== */
+/* ==================== SUB-TABS ==================== */
 .subtab-bar {
   display: inline-flex;
   padding: 3px;
@@ -2230,6 +2230,37 @@ input[type="checkbox"]:not(.switch input) {
 
 .subtab-pane { display: none; }
 .subtab-pane.active { display: block; }
+
+.automation-grid {
+  align-items: start;
+}
+.active-sleep-timer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-recess);
+}
+.active-sleep-timer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.active-sleep-timer-status .ic-sm {
+  flex-shrink: 0;
+}
+#sleep-countdown {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .conn-hero {
   display: flex;
@@ -2559,12 +2590,6 @@ input[type="checkbox"]:not(.switch input) {
 .profile-rule-top .pr-name:focus {
   border-color: rgba(var(--live-rgb), 0.65);
   background: var(--surface-recess);
-}
-#sub-auto-smart > .grid-2 {
-  align-items: stretch;
-}
-#sub-auto-smart .stack > .card:last-child {
-  flex: 1;
 }
 .profile-rule-grid {
   display: grid;
@@ -2899,6 +2924,7 @@ body.browser-remote .pc-native-only { display: none !important; }
     min-width: 0;
     border-radius: 10px;
   }
+  body.platform-android:not(.wifi-remote-active) .nav-item[data-tab="timers"] { flex: 0 0 auto; padding-inline: 3px; }
   .nav-item svg { width: 17px; height: 17px; }
   .nav-item.active::before {
     left: 24%; right: 24%; top: 0; bottom: auto; width: auto; height: 2.5px; border-radius: 0 0 3px 3px;
@@ -2959,6 +2985,19 @@ body.browser-remote .pc-native-only { display: none !important; }
 }
 
 /* ==================== ANDROID / MOBILE 120 FPS GPU TURBO OPTIMIZATION ==================== */
+@media (max-width: 420px) {
+  .active-sleep-timer { gap: 6px 8px; padding-inline: 8px; }
+  .active-sleep-timer-status { gap: 6px; font-size: 12px; }
+
+  #device-subtabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.platform-android:not(.wifi-remote-active) #device-subtabs [data-sub="sys"] {
+    grid-column: 1 / -1;
+  }
+}
+
 body.platform-android #grain-layer { display: none !important; }
 
 body.platform-android .topbar,
@@ -3041,3 +3080,33 @@ body.platform-android .chip:active {
     contain-intrinsic-size: auto 132px;
   }
 }
+.music-studio { margin-top: 16px; }
+.music-studio details { border-top: 1px solid rgba(160, 150, 210, .22); padding: 11px 0; }
+.music-studio details > summary { cursor: pointer; font-weight: 650; }
+.music-studio details[open] > summary { margin-bottom: 12px; }
+.music-studio .check-row { margin: 8px 0; }
+.studio-channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr)); gap: 8px; }
+.studio-channel, .studio-strip { padding: 10px; border: 1px solid rgba(160, 150, 210, .22); border-radius: 9px; }
+.studio-channel > div, .studio-field, .studio-actions, .studio-night-fields, .studio-strip-controls {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+}
+.studio-channel > div { justify-content: space-between; margin-bottom: 6px; }
+.studio-channel label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 4px 0; font-size: 12px; }
+.studio-channel meter { width: 100%; height: 7px; display: block; accent-color: #9d7cff; }
+.music-studio input[type="number"] { width: 72px; }
+.studio-field { margin: 12px 0; }
+.studio-field input[type="range"] { flex: 1 1 110px; }
+.studio-night-fields label { display: grid; gap: 4px; font-size: 12px; }
+.studio-strip { margin-bottom: 8px; }
+.studio-strip-controls { margin-top: 7px; }
+.studio-strip-controls select { max-width: 100%; }
+.studio-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.studio-comparison figure { margin: 0; }
+.studio-comparison figure > div { height: 38px; border: 1px solid rgba(160, 150, 210, .3); border-radius: 7px; }
+.studio-comparison figcaption { margin-top: 4px; font-size: 12px; }
+.studio-drop { display: grid; gap: 7px; padding: 10px; border: 1px dashed rgba(160, 150, 210, .5); border-radius: 8px; }
+.studio-drop input { max-width: 100%; }
+.studio-drop.drag-target { background: rgba(130, 105, 250, .22); }
+#studio-image-colors, #studio-image-actions { margin-top: 8px; }
+.studio-swatch { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
+.studio-swatch button { width: 27px; height: 27px; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; cursor: pointer; }

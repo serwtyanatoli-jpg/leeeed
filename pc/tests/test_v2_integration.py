@@ -1,10 +1,13 @@
 """Live integration test for LuminaLED 2.0 (Wi-Fi remote, UDP discovery, 16-band FFT, BLE)."""
 import json
+import os
 import socket
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lumina.api import LuminaController
@@ -54,7 +57,6 @@ def main():
     assert len(at.get("bands", [])) == 16, at
     print("[OK] 16-band WASAPI FFT:", len(at["bands"]), "bands, device:", at.get("device"))
 
-    import os
     test_mac = os.environ.get("LEEEED_TEST_MAC", "").strip()
     if test_mac:
         res = ctrl.connect_device(test_mac, "ELK-BLEDOM")
@@ -75,4 +77,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with tempfile.TemporaryDirectory(prefix="leeeed-integration-") as profile:
+        with patch.dict(os.environ, {"APPDATA": profile}):
+            main()

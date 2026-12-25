@@ -17,6 +17,13 @@
   function syncPlatformClasses() {
     document.body.classList.toggle("browser-remote", isBrowserRemote());
     document.body.classList.toggle("wifi-remote-active", useWifiRemote);
+    const isAndroidBle = isAndroid && !useWifiRemote;
+    $("automation-nav-label").textContent = isAndroidBle ? "Автоматизация" : "Умный ПК";
+    if (isAndroidBle) {
+      document.querySelectorAll(".subtab-btn.active.pc-feature").forEach((btn) => {
+        selectSubtab(btn.closest(".subtab-bar").querySelector(".subtab-btn:not(.pc-feature)"));
+      });
+    }
     const badge = $("platform-badge");
     if (badge) badge.textContent = isAndroid ? (useWifiRemote ? "Wi-Fi → ПК" : "Android BLE") : (isBrowserRemote() ? "Wi-Fi Пульт" : "PC · BLE");
     const modeBadge = $("android-conn-mode-badge");
@@ -428,18 +435,27 @@
     }
   }
   document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-  document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.goto)));
+  document.querySelectorAll("[data-goto]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.gotoSub) {
+        selectSubtab($("page-" + btn.dataset.goto).querySelector('[data-sub="' + btn.dataset.gotoSub + '"]'));
+      }
+      switchTab(btn.dataset.goto);
+    });
+  });
   $("brand-home")?.addEventListener("click", () => switchTab("color"));
 
+  function selectSubtab(btn) {
+    if (!btn || getComputedStyle(btn).display === "none") return false;
+    const bar = btn.closest(".subtab-bar");
+    const page = btn.closest(".page");
+    bar.querySelectorAll(".subtab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    page.querySelectorAll(":scope > .subtab-pane").forEach((p) => p.classList.toggle("active", p.id === "sub-" + btn.dataset.sub));
+    hideTooltip();
+    return true;
+  }
   document.querySelectorAll(".subtab-bar .subtab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const bar = btn.closest(".subtab-bar");
-      const page = btn.closest(".page");
-      if (!bar || !page) return;
-      bar.querySelectorAll(".subtab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      page.querySelectorAll(":scope > .subtab-pane").forEach((p) => p.classList.toggle("active", p.id === "sub-" + btn.dataset.sub));
-      hideTooltip();
-    });
+    btn.addEventListener("click", () => selectSubtab(btn));
   });
 
   // ==================== HiDPI COLOR WHEEL & HARMONIES (GPU-ACCELERATED) ====================
@@ -1486,6 +1502,9 @@
       hat_gain: Number($("hat-gain").value),
       ride_gain: Number($("ride-gain").value),
       crash_gain: Number($("crash-gain").value),
+      adaptive_percussion: $("studio-adaptive").checked,
+      neural_cymbals: $("studio-neural").checked,
+      quiet_percussion: $("studio-quiet").checked,
       sub_kick: $("sub-kick").checked,
       sensitivity: parseFloat($("audio-sens").value),
       smoothing: parseFloat($("audio-smooth").value),
@@ -1513,6 +1532,7 @@
     pushAudioConfig();
   });
   $("audio-palette-select").addEventListener("change", pushAudioConfig);
+  ["studio-adaptive", "studio-neural", "studio-quiet"].forEach(id => $(id).onchange = pushAudioConfig);
   $("audio-silence-ret").addEventListener("change", pushAudioConfig);
   $("audio-use-palette")?.addEventListener("change", pushAudioConfig);
   $("audio-silence-color").addEventListener("input", pushAudioConfig);
@@ -1554,6 +1574,383 @@
   });
 
   // ==================== ZERO-FREEZE DXGI AMBILIGHT ====================
+  const studioLabels = {
+    sub: "Саб-бас", kick: "Бочка", snare: "Снейр", vocal: "Вокал и мелодия",
+    closed_hat: "Закрытый хэт", open_hat: "Открытый хэт", ride: "Райд", crash: "Крэш",
+  };
+  let studioConfig = null;
+  let studioSaving = Promise.resolve();
+  let studioRevision = 0;
+  let studioTake = [];
+  let studioRecordTimer = 0;
+  let studioPlayback = 0;
+  let studioPresetA = null;
+
+  function writeStudio() {
+    const config = JSON.parse(JSON.stringify(studioConfig));
+    const revision = ++studioRevision;
+    studioSaving = studioSaving.catch(() => {}).then(async () => {
+      if (revision !== studioRevision) return false;
+      const saved = await Bridge.call("configure_music_studio", config);
+      if (!saved) { showToast("Не удалось сохранить настройки студии"); return false; }
+      if (revision === studioRevision) studioConfig = saved;
+      return true;
+    });
+    return studioSaving;
+  }
+
+  function studioTime(minutes) {
+    return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
+  }
+
+  function buildStudioChannels() {
+    const box = $("studio-channels");
+    box.replaceChildren();
+    Object.entries(studioLabels).forEach(([id, title]) => {
+      const channel = studioConfig.channels[id];
+      const card = document.createElement("div");
+      card.className = "studio-channel";
+      card.innerHTML = '<div><strong></strong><input type="color"></div>' +
+        '<meter min="0" max="1" value="0"></meter>' +
+        '<label>Сила, % <input type="number" min="0" max="200"></label>' +
+        '<label>Затухание, мс <input type="number" min="15" max="1200"></label>';
+      card.querySelector("strong").textContent = title;
+      const [color, gain, release] = card.querySelectorAll("input");
+      color.value = channel.color;
+      color.setAttribute("aria-label", "Цвет · " + title);
+      const meter = card.querySelector("meter");
+      meter.dataset.studioLevel = id;
+      meter.setAttribute("aria-label", "Уровень · " + title);
+      gain.value = Math.round(channel.gain * 100);
+      release.value = channel.release_ms;
+      const apply = () => {
+        studioConfig.channels[id] = {
+          color: color.value, gain: gain.valueAsNumber / 100, release_ms: release.valueAsNumber,
+        };
+        writeStudio();
+      };
+      color.onchange = gain.onchange = release.onchange = apply;
+      box.appendChild(card);
+    });
+  }
+
+  function renderStudioStrips() {
+    const list = $("studio-strips");
+    list.replaceChildren();
+    for (const strip of studioConfig.strips) {
+      const row = document.createElement("div");
+      row.className = "studio-strip";
+      row.innerHTML = '<strong></strong><div class="sub"></div><div class="studio-strip-controls">' +
+        '<label>Роль <select><option value="mirror">Общий свет</option><option value="bass">Бас</option>' +
+        '<option value="drums">Ударные</option></select></label>' +
+        '<label>Задержка, мс <input type="number" min="0" max="500" step="5"></label>' +
+        '<button class="btn-secondary btn-xs">Подключить</button><button class="btn-ghost btn-xs">Убрать</button></div>';
+      row.dataset.address = strip.address;
+      row.querySelector("strong").textContent = strip.name || strip.address;
+      row.querySelector(".sub").textContent = strip.address;
+      const role = row.querySelector("select");
+      role.add(new Option("Цвет экрана", "screen"));
+      role.value = strip.role;
+      const delay = row.querySelector("input");
+      delay.value = strip.delay_ms;
+      const apply = () => {
+        const item = studioConfig.strips.find(s => s.address === strip.address);
+        if (!item) return;
+        Object.assign(item, { role: role.value, delay_ms: delay.valueAsNumber });
+        writeStudio();
+      };
+      role.onchange = delay.onchange = apply;
+      const [connect, remove] = row.querySelectorAll("button");
+      connect.onclick = async () => {
+        const state = await Bridge.call("connect_studio_strip", strip.address);
+        if (state?.error) showToast(state.error);
+        await refreshStudioLinks();
+      };
+      remove.onclick = async () => {
+        studioConfig.strips = studioConfig.strips.filter(s => s.address !== strip.address);
+        renderStudioStrips();
+        await writeStudio();
+      };
+      list.appendChild(row);
+    }
+    refreshStudioLinks();
+  }
+
+  async function refreshStudioLinks() {
+    if (!$("studio-strips").childElementCount) return;
+    const links = await Bridge.call("get_studio_links");
+    for (const row of $("studio-strips").children) {
+      const state = links?.[row.dataset.address];
+      const status = state?.connected ? "Подключена" : (state?.connecting || state?.watchdog_active)
+        ? "Подключение…" : state?.last_error || "Отключена";
+      row.querySelector(".sub").textContent = row.dataset.address + " · " + status;
+      row.querySelector("button").disabled = Boolean(state?.connected || state?.connecting);
+    }
+  }
+
+  function loadMusicStudio(config) {
+    $("music-studio").classList.toggle("hidden", !config);
+    if (!config) return;
+    studioConfig = config;
+    $("studio-screen-access").classList.toggle("hidden", !isAndroid || useWifiRemote);
+    $("studio-neural-hint").textContent = isAndroid && !useWifiRemote ? "(эксперимент, микрофон)" : "(эксперимент)";
+    $("studio-mixer").checked = config.mixer;
+    $("studio-screen").value = Math.round(100 * (config.screen_mix || 0));
+    $("studio-screen-value").value = $("studio-screen").value + "%";
+    $("studio-night").checked = config.night.enabled;
+    $("studio-night-start").value = studioTime(config.night.start);
+    $("studio-night-end").value = studioTime(config.night.end);
+    $("studio-night-cap").value = Math.round(config.night.brightness * 100);
+    $("studio-night-fade").value = config.night.fade_ms;
+    buildStudioChannels();
+    renderStudioStrips();
+  }
+
+  function saveStudioOptions() {
+    if (!studioConfig) return;
+    const minutes = id => $(id).value.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+    studioConfig.mixer = $("studio-mixer").checked;
+    studioConfig.screen_mix = $("studio-screen").valueAsNumber / 100;
+    studioConfig.night = {
+      enabled: $("studio-night").checked,
+      start: minutes("studio-night-start"), end: minutes("studio-night-end"),
+      brightness: $("studio-night-cap").valueAsNumber / 100, fade_ms: $("studio-night-fade").valueAsNumber,
+    };
+    writeStudio();
+  }
+
+  ["studio-mixer", "studio-screen", "studio-night", "studio-night-start", "studio-night-end",
+    "studio-night-cap", "studio-night-fade"].forEach(id => $(id).onchange = saveStudioOptions);
+  $("studio-screen").addEventListener("input", () => { $("studio-screen-value").value = $("studio-screen").value + "%"; });
+  $("studio-screen-access").onclick = async () => {
+    await studioSaving;
+    Bridge.call("toggle_studio_screen");
+  };
+  $("studio-find-strips").onclick = () => { switchTab("device"); $("btn-scan").click(); };
+  setInterval(() => {
+    if ($("page-music").classList.contains("active") && $("studio-strips").parentElement.open) refreshStudioLinks();
+  }, 2500);
+
+  async function addStudioStrip(device) {
+    if (!studioConfig || studioConfig.strips.length >= 3) { showToast("Можно добавить до трёх лент"); return; }
+    const address = device.address.toUpperCase();
+    if (address === appState?.ble?.address?.toUpperCase() || studioConfig.strips.some(s => s.address === address)) {
+      showToast("Эта лента уже настроена");
+      return;
+    }
+    studioConfig.strips.push({ address, name: device.name, delay_ms: 0, role: "mirror" });
+    if (!await writeStudio()) return;
+    renderStudioStrips();
+    const state = await Bridge.call("connect_studio_strip", address);
+    if (state?.error) showToast(state.error);
+    switchTab("music");
+    $("studio-strips").parentElement.open = true;
+    $("studio-strips").scrollIntoView({ block: "nearest" });
+    refreshStudioLinks();
+  }
+
+  function studioRecordState(active) {
+    $("studio-record").textContent = active ? "Остановить запись" : "Записать свет";
+    $("studio-record").setAttribute("aria-pressed", String(active));
+  }
+
+  async function stopStudioRecording() {
+    clearInterval(studioRecordTimer);
+    studioRecordState(false);
+    const result = await Bridge.call("music_capture", "stop");
+    studioTake = result?.frames || [];
+    $("studio-edit-recording").disabled = studioTake.length < 2;
+    $("studio-capture-status").textContent = studioTake.length < 2 ? "Нет записанных кадров"
+      : "Записано " + (studioTake.at(-1)[0] / 1000).toFixed(1) + " с";
+  }
+
+  $("studio-record").onclick = async () => {
+    if ($("studio-record").getAttribute("aria-pressed") === "true") { await stopStudioRecording(); return; }
+    const status = await Bridge.call("music_capture", "start");
+    if (!status?.active) { showToast(status?.error || "Запись недоступна"); return; }
+    studioRecordState(true);
+    $("studio-edit-recording").disabled = true;
+    $("studio-capture-status").textContent = "Идёт запись световых кадров";
+    studioRecordTimer = setInterval(async () => {
+      if (!(await Bridge.call("music_capture", "status"))?.active) stopStudioRecording();
+    }, 1000);
+  };
+
+  function captureToSteps(frames) {
+    const steps = [];
+    const end = frames.at(-1)[0] + 20;
+    let start = 0;
+    for (let t = 0; t < end; t += 100) {
+      while (start + 1 < frames.length && frames[start + 1][0] <= t) start++;
+      let peak = frames[start];
+      for (let j = start + 1; j < frames.length && frames[j][0] < t + 100; j++) {
+        if (Math.max(...frames[j].slice(1, 4)) > Math.max(...peak.slice(1, 4))) peak = frames[j];
+      }
+      const color = rgbToHex(...peak.slice(1, 4));
+      const previous = steps.at(-1);
+      if (previous?.color === color && previous.duration < 29.9) previous.duration = +(previous.duration + 0.1).toFixed(1);
+      else steps.push({ color, duration: 0.1, transition: "step" });
+    }
+    return steps;
+  }
+
+  $("studio-edit-recording").onclick = () => {
+    if (studioTake.length < 2) return;
+    openSceneInEditor({ id: null, name: "Световое шоу", type: "timeline", steps: captureToSteps(studioTake) });
+  };
+
+  $("studio-preset-a").onclick = () => {
+    studioPresetA = JSON.parse(JSON.stringify(studioConfig.channels));
+    $("studio-caption-a").textContent = "A · сохранённый микшер";
+    showToast("Микс A сохранён для сравнения");
+  };
+
+  function replayStudioMix(frames, config) {
+    const values = Array(Object.keys(studioLabels).length).fill(0);
+    const channels = Object.keys(studioLabels).map(key => config[key]);
+    const colors = channels.map(c => hexToRgb(c.color));
+    return frames.map((frame, i) => {
+      const dt = i ? Math.min(250, frame[0] - frames[i - 1][0]) : 20;
+      const weights = channels.map((c, j) => {
+        values[j] = Math.max(frame[j + 4] || 0, values[j] * Math.exp(-dt / c.release_ms));
+        return c.gain * values[j];
+      });
+      const total = Math.max(1, weights.reduce((sum, w) => sum + w, 0));
+      return rgbToHex(...[0, 1, 2].map(c => colors.reduce((sum, color, j) => sum + color[c] * weights[j], 0) / total));
+    });
+  }
+
+  function stopStudioReplay() {
+    cancelAnimationFrame(studioPlayback);
+    studioPlayback = 0;
+    $("studio-comparison").classList.add("hidden");
+    $("studio-replay").textContent = "Повторить последние 10 секунд";
+  }
+
+  $("studio-replay").onclick = async () => {
+    if (studioPlayback) { stopStudioReplay(); return; }
+    const result = await Bridge.call("music_capture", "recent");
+    const frames = result?.frames || [];
+    if (frames.length < 2) { showToast("Сначала дайте цветомузыке собрать несколько кадров"); return; }
+    const a = studioPresetA ? replayStudioMix(frames, studioPresetA) : frames.map(f => rgbToHex(...f.slice(1, 4)));
+    let channels = studioConfig.channels;
+    let b = replayStudioMix(frames, channels);
+    const start = performance.now();
+    const length = frames.at(-1)[0] + 20;
+    let i = 0;
+    $("studio-comparison").classList.remove("hidden");
+    $("studio-replay").textContent = "Остановить повтор";
+    const draw = now => {
+      if (!$("page-music").classList.contains("active")) { stopStudioReplay(); return; }
+      if (channels !== studioConfig.channels) {
+        channels = studioConfig.channels;
+        b = replayStudioMix(frames, channels);
+      }
+      const t = (now - start) % length;
+      if (frames[i][0] > t) i = 0;
+      while (i + 1 < frames.length && frames[i + 1][0] <= t) i++;
+      $("studio-preview-a").style.backgroundColor = a[i];
+      $("studio-preview-b").style.backgroundColor = b[i];
+      studioPlayback = requestAnimationFrame(draw);
+    };
+    studioPlayback = requestAnimationFrame(draw);
+  };
+
+  async function studioImage(file) {
+    if (!file || !/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type) || file.size > 15 * 1024 * 1024) {
+      showToast("Выберите изображение PNG, JPEG, WebP, GIF или BMP до 15 МБ");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (img.naturalWidth * img.naturalHeight > 50000000) throw new Error("Размер изображения");
+      const scale = Math.min(1, 72 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      context.imageSmoothingEnabled = false;
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const buckets = new Map();
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] < 128) continue;
+        const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+        const key = ((r >> 5) << 6) + ((g >> 5) << 3) + (b >> 5);
+        const bucket = buckets.get(key) || [0, 0, 0, 0];
+        bucket[0]++; bucket[1] += r; bucket[2] += g; bucket[3] += b;
+        buckets.set(key, bucket);
+      }
+      const palette = [];
+      for (const [n, r, g, b] of [...buckets.values()].sort((a, b) => b[0] - a[0])) {
+        const rgb = [r / n, g / n, b / n];
+        if (palette.every(c => Math.hypot(...c.map((v, j) => v - rgb[j])) >= 45)) palette.push(rgb);
+        if (palette.length === 6) break;
+      }
+      if (!palette.length) throw new Error("Прозрачное изображение");
+      const studioPalette = palette.map(c => rgbToHex(...c));
+      const box = $("studio-image-colors");
+      box.replaceChildren();
+      for (const color of studioPalette) {
+        const item = document.createElement("div");
+        item.className = "studio-swatch";
+        const check = document.createElement("input");
+        check.type = "checkbox"; check.checked = true; check.value = color;
+        check.setAttribute("aria-label", "Выбрать " + color);
+        const swatch = document.createElement("button");
+        swatch.style.backgroundColor = color;
+        swatch.setAttribute("aria-label", "Показать на ленте " + color);
+        swatch.onclick = () => Bridge.call("set_solid_color", color);
+        item.append(check, swatch);
+        box.appendChild(item);
+      }
+      $("studio-image-actions").classList.remove("hidden");
+    } catch { showToast("Не удалось получить цвета из изображения"); }
+    finally { URL.revokeObjectURL(url); }
+  }
+
+  function selectedStudioColors() {
+    const colors = [...$("studio-image-colors").querySelectorAll(":checked")].map(input => input.value);
+    if (!colors.length) showToast("Выберите хотя бы один цвет");
+    return colors;
+  }
+
+  $("studio-image").onchange = e => { studioImage(e.target.files[0]); e.target.value = ""; };
+  $("studio-drop").ondragover = e => { e.preventDefault(); $("studio-drop").classList.add("drag-target"); };
+  $("studio-drop").ondragleave = () => $("studio-drop").classList.remove("drag-target");
+  $("studio-drop").ondrop = e => {
+    e.preventDefault();
+    $("studio-drop").classList.remove("drag-target");
+    studioImage(e.dataTransfer.files[0]);
+  };
+  $("studio-image-favorites").onclick = async () => {
+    const colors = selectedStudioColors();
+    if (!colors.length) return;
+    const next = [...new Set([...colors, ...(appState.favorite_colors || [])])];
+    appState.favorite_colors = (await Bridge.call("set_favorite_colors", next)) || next;
+    renderFavorites(appState.favorite_colors);
+    showToast("Цвета добавлены в избранное");
+  };
+  $("studio-image-apply").onclick = () => {
+    const colors = selectedStudioColors();
+    if (!colors.length) return;
+    $("audio-palette-select").value = "custom";
+    ["bass", "mid", "high"].forEach((band, i) => { $("audio-c-" + band).value = colors[i % colors.length]; });
+    Object.keys(studioLabels).forEach((key, i) => { studioConfig.channels[key].color = colors[i % colors.length]; });
+    buildStudioChannels();
+    writeStudio();
+    pushAudioConfig();
+    showToast("Палитра цветомузыки обновлена");
+  };
+  $("studio-image-scene").onclick = () => {
+    const colors = selectedStudioColors();
+    if (colors.length) openSceneInEditor({ id: null, name: "Палитра из изображения", type: "timeline",
+      steps: colors.map(color => ({ color, duration: 1.5, transition: "smooth" })) });
+  };
+
   const ambiCanvas = $("ambi-preview-canvas");
   const ambiCtx = ambiCanvas ? ambiCanvas.getContext("2d") : null;
 
@@ -1748,11 +2145,34 @@
   document.querySelectorAll("[data-sleep]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const m = parseInt(btn.dataset.sleep, 10);
-      await Bridge.call("start_sleep_timer", m);
-      showToast(`Плавное выключение через ${m} мин`);
+      const state = await Bridge.call("start_sleep_timer", m).catch(() => null);
+      showToast(state?.sleep_active ? "Плавное выключение через " + m + " мин" : "Не удалось запустить таймер сна");
     });
   });
-  $("btn-cancel-sleep").addEventListener("click", async () => { await Bridge.call("cancel_sleep_timer"); showToast("Таймер сна отменён"); });
+  $("btn-cancel-sleep").addEventListener("click", async () => {
+    const button = $("btn-cancel-sleep");
+    button.disabled = true;
+    try {
+      const state = await Bridge.call("cancel_sleep_timer");
+      showToast(state?.sleep_active === false ? "Таймер сна отменён" : "Не удалось отменить таймер сна");
+    } catch {
+      showToast("Не удалось отменить таймер сна");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  function renderSleepTimer(automation) {
+    const active = Boolean(automation?.sleep_active);
+    const banner = $("active-sleep-timer");
+    if (active) {
+      const seconds = automation.sleep_remaining_sec;
+      const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const remainder = String(seconds % 60).padStart(2, "0");
+      setTextCached("sleep-countdown", minutes + ":" + remainder);
+    }
+    banner.classList.toggle("hidden", !active);
+  }
 
   function pushAlarm() {
     Bridge.call("configure_alarm", $("alarm-enabled").checked, $("alarm-time").value, parseInt($("alarm-duration").value, 10), getDaysMask("alarm-days"));
@@ -1766,11 +2186,11 @@
   $("btn-hw-timer-save").addEventListener("click", async () => {
     const [hh, mm] = ($("hw-timer-time").value || "23:30").split(":").map((x) => parseInt(x, 10));
     await Bridge.call("send_hardware_timer", hh, mm, $("hw-timer-action").value === "on", getDaysMask("hw-timer-days"), true);
-    showToast("Аппаратный таймер записан в ленту");
+    showToast("Расписание записано в ленту");
   });
   $("btn-hw-timer-disable").addEventListener("click", async () => {
     await Bridge.call("send_hardware_timer", 0, 0, $("hw-timer-action").value === "on", 0, false);
-    showToast("Аппаратный таймер отключён");
+    showToast("Расписание на ленте отключено");
   });
   $("btn-hw-mode-apply").addEventListener("click", async () => {
     await Bridge.call("start_hardware_mode", parseInt($("hw-mode-select").value, 10));
@@ -2262,11 +2682,13 @@
       else if (d.mfg_label && !d.supported) metaParts.push(d.mfg_label);
       row.innerHTML = `
         <div style="min-width:0;">
-          <div style="font-weight:600;font-size:13px;">${d.name} ${protoTag}${beaconTag}</div>
-          <div class="sub">${metaParts.join(" · ")}</div>
+          <div style="font-weight:600;font-size:13px;"><span class="ble-device-name"></span> ${protoTag}${beaconTag}</div>
+          <div class="sub"></div>
         </div>
         <button class="${isBeacon ? "btn-ghost" : "btn-primary"} btn-sm">${isBeacon ? "Проверить" : "Подключить"}</button>
       `;
+      row.querySelector(".ble-device-name").textContent = d.name || d.address;
+      row.querySelector(".sub").textContent = metaParts.join(" · ");
       row.querySelector("button").addEventListener("click", async () => {
         showToast(isBeacon ? `Проверяю ${d.name} (может быть маяком)...` : `Подключаюсь к ${d.name}...`);
         const res = await Bridge.call("connect_device", d.address, d.name);
@@ -2275,6 +2697,17 @@
           else if (res && res.last_error) showToast("Ошибка: " + res.last_error);
         }
       });
+      if (studioConfig && !isBeacon && /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(d.address)) {
+        const group = document.createElement("div");
+        group.className = "studio-actions";
+        group.appendChild(row.querySelector("button"));
+        const extra = document.createElement("button");
+        extra.className = "btn-ghost btn-sm";
+        extra.textContent = "Добавить в студию";
+        extra.onclick = () => addStudioStrip(d);
+        group.appendChild(extra);
+        row.appendChild(group);
+      }
       box.appendChild(row);
     });
   }
@@ -2700,6 +3133,15 @@
   }
 
   function applyLiveTick(tick) {
+    if (isAndroid && !useWifiRemote) $("studio-screen-access").textContent =
+      tick?.studio_screen_active ? "Остановить захват экрана" : "Захватить экран Android";
+    if ($("page-music").classList.contains("active") && $("studio-channels").parentElement.open) {
+      const levels = tick?.audio_running ? tick.audio_telemetry || {} : {};
+      for (const meter of $("studio-channels").querySelectorAll("meter")) {
+        const key = meter.dataset.studioLevel;
+        meter.value = levels["studio_" + key] ?? levels[key] ?? 0;
+      }
+    }
     if (!tick) return;
     lastTickObj = tick;
     if (!wheelDragging) targetRgb = tick.live_rgb || [255, 30, 66];
@@ -2869,15 +3311,7 @@
     // Automation Status
     const auto = tick.automation || {};
     $("btn-stop-sunrise").classList.toggle("hidden", !auto.alarm_running);
-    if (auto.sleep_active) {
-      const m = Math.floor(auto.sleep_remaining_sec / 60);
-      const s = auto.sleep_remaining_sec % 60;
-      $("sleep-status").textContent = `Затухание: осталось ${m} мин ${String(s).padStart(2, "0")} сек`;
-      $("btn-cancel-sleep").classList.remove("hidden");
-    } else {
-      $("sleep-status").textContent = "Таймер сна не активен";
-      $("btn-cancel-sleep").classList.add("hidden");
-    }
+    renderSleepTimer(auto);
 
     // Studio 4.0 Live Telemetry (Pomodoro, Weather, CPU/GPU, Reactive, Idle, Profiles, Alice MQTT)
     const pm = tick.pomodoro;
@@ -2915,13 +3349,15 @@
     if (mqb && tick.mqtt_connected !== undefined) {
       if (tick.mqtt_connected) { mqb.textContent = "MQTT подключён"; mqb.classList.add("ok"); }
     }
-    if (typeof tick.alice_history_len === "number" && tick.alice_history_len !== lastAliceHistLen && $("sub-auto-alice")?.classList.contains("active")) {
+    if (typeof tick.alice_history_len === "number" && tick.alice_history_len !== lastAliceHistLen && $("page-device").classList.contains("active") && $("sub-auto-alice").classList.contains("active")) {
       lastAliceHistLen = tick.alice_history_len;
       Bridge.call("get_alice_config").then((cfg) => { if (cfg) renderAliceConfig(cfg); });
     }
   }
 
   async function loadFullStateIntoUi(st) {
+    lastTickObj = null;
+    renderSleepTimer(st.automation);
     appState = st;
     const [r, g, b] = hexToRgb(st.solid_hex || "#ff1e42");
     targetRgb = [r, g, b];
@@ -3047,6 +3483,9 @@
 
     if (st.audio) {
       loadEqualizer(st.audio);
+      $("studio-adaptive").checked = Boolean(st.audio.adaptive_percussion);
+      $("studio-neural").checked = Boolean(st.audio.neural_cymbals);
+      $("studio-quiet").checked = Boolean(st.audio.quiet_percussion);
       $("audio-palette-select").value = st.audio.palette_id || "new_year";
       $("custom-audio-colors").classList.toggle("hidden", st.audio.palette_id !== "custom");
       activeAudioReaction = st.audio.reaction_mode || "bass_punch";
@@ -3069,6 +3508,7 @@
       $("audio-c-high").value = st.audio.custom_high || "#00b7ff";
     }
 
+    loadMusicStudio(st.music_studio);
     loadAmbiConfigUi(st.ambilight);
     syncAllSliders();
     await refreshMonitors();
@@ -3255,10 +3695,11 @@
         const runPollStep = async () => {
           pollTimer = null;
           if (document.hidden) return;
+          const wifiSource = useWifiRemote ? wifiRemoteUrl : "";
           pollInFlight = true;
           try {
             const tick = await Bridge.call("get_live_tick");
-            if (tick) {
+            if (tick && wifiSource === (useWifiRemote ? wifiRemoteUrl : "")) {
               applyLiveTick(tick);
               if (!receivedFirstTick) {
                 receivedFirstTick = true;
@@ -3310,12 +3751,14 @@
   function applyHashNav() {
     if (!location.hash) return;
     const p = new URLSearchParams(location.hash.replace(/^#/, ""));
-    const t = p.get("tab");
-    if (t) switchTab(t);
     const sub = p.get("sub");
-    if (sub) {
-      const btn = document.querySelector(`.subtab-bar .subtab-btn[data-sub="${sub}"]`);
-      if (btn) btn.click();
+    const btn = Array.from(document.querySelectorAll(".subtab-bar .subtab-btn"))
+      .find((button) => button.dataset.sub === sub);
+    if (selectSubtab(btn)) {
+      switchTab(btn.closest(".page").id.slice("page-".length));
+    } else {
+      const tab = p.get("tab");
+      if (tab && $("page-" + tab)) switchTab(tab);
     }
   }
   applyHashNav();

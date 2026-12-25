@@ -17,6 +17,7 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
     private var pendingSnare = false
     private var lastSnare = -1000L
     private val cymbals = Cymbals()
+    private val detail = CymbalDetail()
     private var pendingLayered = false
     private var pendingDense = false
     private var reference = 0.025
@@ -34,6 +35,7 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
     var hatHit = false
     var rideHit = false
     var crashHit = false
+    var detailEvent: String? = null
     var elapsed = 1.0
 
     fun push(pcm: ShortArray, count: Int) {
@@ -89,7 +91,8 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
 
     fun analyze(now: Long, sensitivity: Double, gains: DoubleArray,
                 kickGain: Double, snareGain: Double, hatGain: Double,
-                rideGain: Double = 1.0, crashGain: Double = 1.0) {
+                rideGain: Double = 1.0, crashGain: Double = 1.0,
+                adaptive: Boolean = false, quiet: Boolean = false, neural: Boolean = false) {
         val dt = if (lastTime < 0) 0.01067 else (now - lastTime).coerceIn(1, 150) / 1000.0
         lastTime = now
         elapsed = dt / 0.01067
@@ -127,7 +130,11 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
         val steadyTone = abs(toneHz - previousHz) < 5 && toneAmplitude <= previousAmplitude * 1.15
         val rejectTone = toneHz > 0 && (toneHz >= 118 || steadyTone)
         kickHit = kick.detect(35, 118, now, dt, if (rejectTone) 0.0 else sensitivity * kickGain, kickFloor)
-        detectPercussion(now, dt, sensitivity, snareGain, hatGain, rideGain, crashGain)
+        val (hatAdapt, snareAdapt) = if (adaptive) detail.adaptiveGain(high, mid, dt) else 1.0 to 1.0
+        detectPercussion(now, dt, sensitivity, snareGain * snareAdapt, hatGain * hatAdapt, rideGain, crashGain, quiet)
+        val cymbal = when { crashHit -> "crash"; rideHit -> "ride"; hatHit -> "hat"; else -> null }
+        detailEvent = detail.step(now, dt, cymbal, hat.level, snare.level, fast.energy(9500, 14500),
+            fast.spread(6000, 14500), reference, crashGain, neural, continuous)
     }
 
     private inner class Attack(private val lo: Int, private val hi: Int) {
@@ -256,7 +263,7 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
     // Same band envelope and transient tests as _Percussion in audio_sync.py.
     private fun detectPercussion(now: Long, dt: Double, sensitivity: Double,
                                  snareGain: Double, hatGain: Double,
-                                 rideGain: Double, crashGain: Double) {
+                                 rideGain: Double, crashGain: Double, quiet: Boolean) {
         val decay = exp(-dt / 0.65)
         val s = snare
         val h = hat
@@ -275,8 +282,13 @@ internal class AudioSpectrum(val rate: Int, val samples: Int, private val contin
             val share = if (h.flux > 0.8 * s.flux) 0.34 else 0.46
             edge = fast.energy(9500, 14500, true) > share * h.flux
         }
+        val extra = quiet && !edge && hatGain > 0 && rate >= 29000 &&
+            h.level > 0.008 * reference && h.level < 0.11 * reference && h.rise > 0.21 &&
+            h.score * strength > 0.23 && h.flux > 0.65 * s.flux &&
+            fast.energy(9500, 14500, true) > 0.52 * h.flux && fast.spread(6000, 14500) > 0.78
         val spread = fast.spread(1700, 5500)
-        cymbals.detect(now, edge, strength, spread, hatGain, rideGain, crashGain)
+        cymbals.detect(now, edge || extra, strength, spread,
+            if (extra) min(2.0, hatGain * 1.48) else hatGain, rideGain, crashGain)
 
         val hasBody = body.score > 0.16 && body.flux + midAttack.flux > 1.5 * h.flux &&
             body.level > 0.4 * s.level

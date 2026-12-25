@@ -13,7 +13,9 @@ from lumina import protocol
 from lumina.audio_sync import AUDIO_PALETTES, AUDIO_REACTION_MODES, AudioDspProcessor
 from lumina.ble_manager import BleManager, _extract_winrt_adv_meta, compute_adaptive_fps_ceiling
 from lumina.circadian import compute_circadian_rgb, compute_sunrise_rgb
+from lumina.cymbal_detail import CymbalDetail
 from lumina.effects import ProceduralState, evaluate_generator, evaluate_timeline, kelvin_to_rgb
+from lumina.music_studio import MusicStudio
 
 
 def test_protocol_packets():
@@ -577,6 +579,49 @@ Class Name:                 Bluetooth
     assert "Get-PnpDevice -Class Bluetooth" in ps_empty
 
 
+def test_studio_mixing_routing_and_capture():
+    studio = MusicStudio({
+        "mixer": True, "screen_mix": 0.5,
+        "channels": {"kick": {"color": "#ff0000", "release_ms": 100}},
+        "night": {"enabled": False, "start": 1320, "end": 420, "brightness": 0.2},
+    })
+    studio.set_screen((0, 0, 1))
+    rgb, raw = studio.render((0, 255, 0), {"kick": 1.0}, 1.0)
+    assert rgb == (127.5, 0.0, 127.5)
+    studio.capture("start")
+    studio.sample(rgb, raw, 1.0)
+    assert studio.routed_color("test", "bass", 100, rgb, 1.0, "audio") is None
+    rgb, raw = studio.render((0, 255, 0), {}, 1.11)
+    studio.sample(rgb, raw, 1.11)
+    assert studio.routed_color("test", "bass", 100, rgb, 1.11, "audio") == (255.0, 0.0, 0.0)
+    frames = studio.capture("stop")["frames"]
+    assert [f[0] for f in frames] == [0, 110]
+    assert frames[0][4:7] == [0.0, 1.0, 0.0]
+    for i in range(600):
+        studio.sample(rgb, raw, 2 + i * 0.021)
+    recent = studio.capture("recent")["frames"]
+    assert recent[-1][0] <= 10000 and len(recent) < 510
+    config = studio.config
+    config["night"]["enabled"] = True
+    studio.configure(config)
+    white = (255, 255, 255)
+    assert studio.limit(white, 9.0, minute=12 * 60) == white
+    first = studio.limit(white, 10.0, minute=23 * 60)
+    late = studio.limit(white, 12.0, minute=3 * 60)
+    assert 0 < first[0] < late[0] <= 51
+
+
+def test_cymbal_tail_details():
+    for target, tail, snap, spread in (
+        ("closed_hat", 0.01, 0.02, 0.70), ("open_hat", 0.15, 0.04, 0.70), ("crash", 0.18, 0.33, 0.77),
+    ):
+        analyzer = CymbalDetail()
+        assert analyzer.step(1, .01, "hat", .25, .35, .1, spread, 1, 1) is None
+        for i in range(1, 5):
+            assert analyzer.step(1 + i * .01, .01, None, tail, snap, tail / 2, spread, 1, 1) is None
+        assert analyzer.step(1.05, .01, None, tail, snap, tail / 2, spread, 1, 1) == target
+
+
 if __name__ == "__main__":
     test_protocol_packets()
     test_calibration()
@@ -593,4 +638,6 @@ if __name__ == "__main__":
     test_yandex_smart_home_endpoints()
     test_ble_resilience_v42()
     test_bt_adapter_parsing_and_hard_reset_v421()
+    test_studio_mixing_routing_and_capture()
+    test_cymbal_tail_details()
     print("ALL UNIT TESTS PASSED!")

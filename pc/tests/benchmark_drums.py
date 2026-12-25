@@ -124,10 +124,13 @@ if __name__ == "__main__":
     source.add_argument("--annotated", metavar="GLOB", help="WAV glob with adjacent JSON annotations")
     for channel in SUBCLASSES:
         parser.add_argument(f"--{channel}", type=int, default=100, help="Sensitivity in percent (0 to 200)")
+    parser.add_argument("--adaptive", action="store_true", help="Adapt percussion sensitivity to the recent spectral balance")
+    parser.add_argument("--quiet-attacks", action="store_true", help="Enable extra detection for quiet, isolated attacks")
     args = parser.parse_args()
     gains = {key + "_gain": getattr(args, key) / 100 for key in SUBCLASSES}
     if not all(0 <= gain <= 2 for gain in gains.values()):
         parser.error("Sensitivity must be between 0 and 200 percent")
+    gains.update(adaptive_percussion=args.adaptive, quiet_percussion=args.quiet_attacks)
     if args.mdb or args.cymbals:
         pattern = "*_MIX.wav"
     else:

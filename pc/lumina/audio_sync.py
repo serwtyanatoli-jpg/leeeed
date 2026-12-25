@@ -319,7 +319,7 @@ class _Percussion:
         self.cymbals = _Cymbals()
 
     def detect(self, snare_bins, hat_bins, body_bins, mid_bins, air_start, lower_end, kick, now, dt,
-               reference, sensitivity, snare_gain, gains):
+               reference, sensitivity, snare_gain, gains, quiet=False):
         s, h, body, mid = self.snare, self.hat, self.body, self.mid
         decay = math.exp(-dt / 0.65)
         s.update(snare_bins, decay, reference)
@@ -341,6 +341,14 @@ class _Percussion:
             air = hat_rise[air_start:]
             share = 0.34 if h.flux > 0.8 * s.flux else 0.46
             hat = float(np.dot(air, air)) > (share * h.flux) ** 2
+        if quiet and not hat and air_start is not None:
+            air = hat_rise[air_start:]
+            hat = (0.008 * reference < h.level < 0.11 * reference and h.rise > 0.21
+                   and h.score * strength > 0.23 and h.flux > 0.65 * s.flux
+                   and float(np.dot(air, air)) > (0.52 * h.flux) ** 2
+                   and _spread(hat_bins, h.level) > 0.78)
+            if hat:
+                gains = {**gains, "hat": min(2, gains["hat"] * 1.48)}
         cymbal = self.cymbals.detect(
             h, s, mid, kick, hat_bins, snare_bins, air_start, lower_end,
             now, dt, reference, hat, strength, gains,
@@ -424,6 +432,9 @@ class AudioDspProcessor:
     """Volume-invariant multi-detector FFT DSP engine (Kick, Snare, Hi-Hat, 808 Sub, Vocal, Drop)."""
 
     def __init__(self, sample_rate: int = 48000, fft_size: int = 2048):
+        from .cymbal_detail import CymbalDetail
+        self.detail = CymbalDetail()
+        self.open_hat_spark = self.closed_hat_spark = self.detail_ride = self.detail_crash = 0.0
         self.sample_rate = int(sample_rate)
         # Aim for 43 ms on transients and 171 ms on bass. Keep FFT sizes
         # efficient at 44.1/48/88.2/96/192 kHz and on narrowband inputs.
@@ -513,6 +524,9 @@ class AudioDspProcessor:
         crash_gain: float = 1.0,
         sub_kick: bool = True,
         solo_band: int = -1,
+        adaptive_percussion: bool = False,
+        quiet_percussion: bool = False,
+        neural_cymbals: bool = False,
     ) -> Tuple[Tuple[int, int, int], Dict[str, object]]:
         if self.last_sound_ts == 0.0:
             self.last_sound_ts = now
@@ -528,6 +542,7 @@ class AudioDspProcessor:
         centroid_hue = 0.0
         is_kick = is_snare = False
         cymbal = None
+        detail_event = None
         nb = nm = nh = n808 = nv = 0.0
         silent = True
         if has_audio:
@@ -565,13 +580,21 @@ class AudioDspProcessor:
                              0.26 * energy(mag[self.upper_bass_bins]))
             is_kick = self.kick.detect(mag[self.kick_bins], now, dt, self.reference,
                                        sensitivity, kick_gain, kick_floor)
+            hat_adapt, snare_adapt = self.detail.adaptive_gain(nh, nm, dt) if adaptive_percussion else (1.0, 1.0)
             is_snare, cymbal = self.percussion.detect(
                 mag[self.snare_bins], mag[self.hat_bins], mag[self.snare_body], mag[self.snare_mid],
-                self.air_start, self.lower_end, self.kick, now, dt, self.reference, sensitivity, snare_gain,
-                {"hat": hat_gain, "ride": ride_gain, "crash": crash_gain},
+                self.air_start, self.lower_end, self.kick, now, dt, self.reference, sensitivity,
+                snare_gain * snare_adapt, {"hat": hat_gain * hat_adapt, "ride": ride_gain, "crash": crash_gain},
+                quiet_percussion and hat_gain > 0,
             )
+            hat_bins = mag[self.hat_bins]
+            hat_level = self.percussion.hat.level
+            air = energy(hat_bins[self.air_start:]) if self.air_start is not None else 0
+            detail_event = self.detail.step(now, dt, cymbal, hat_level, self.percussion.snare.level, air,
+                                            _spread(hat_bins, hat_level), self.reference, crash_gain, neural_cymbals)
             centroid_hue = float(np.dot(mag, self.centroid_weights)) / (float(mag.sum()) + 1e-6)
         else:
+            detail_event = self.detail.step(now, dt, None, 0, 0, 0, 0, self.reference, crash_gain, neural_cymbals)
             self.percussion.pending = self.percussion.dense = self.percussion.layered = False
             self.percussion.cymbals.age = None
             self.sm_bands *= 0.82 ** elapsed
@@ -590,6 +613,10 @@ class AudioDspProcessor:
         self.hat_spark = 1.0 if cymbal == "hat" else self.hat_spark * 0.68 ** elapsed
         self.ride_spark = 1.0 if cymbal == "ride" else self.ride_spark * 0.84 ** elapsed
         self.crash_spark = 1.0 if cymbal == "crash" else self.crash_spark * 0.93 ** elapsed
+        self.closed_hat_spark = 1.0 if detail_event == "closed_hat" and hat_gain > 0 else self.closed_hat_spark * 0.62 ** elapsed
+        self.open_hat_spark = 1.0 if detail_event == "open_hat" and hat_gain > 0 else self.open_hat_spark * 0.87 ** elapsed
+        self.detail_ride = 1.0 if detail_event == "ride" and ride_gain > 0 else self.detail_ride * 0.84 ** elapsed
+        self.detail_crash = 1.0 if detail_event == "crash" and crash_gain > 0 else self.detail_crash * 0.93 ** elapsed
         self.beat_flash = 1.0 if is_kick else self.beat_flash * 0.8 ** elapsed
 
         # A drop needs sustained context, not a single sound at startup.
@@ -763,6 +790,7 @@ class AudioDspProcessor:
             "sub": round(self.sm_sub808, 3),
             "bass": round(self.sm_bass, 3),
             "mid": round(self.sm_mid, 3),
+            "vocal": round(self.sm_vocal, 3),
             "high": round(self.sm_high, 3),
             "level": round(level, 3),
             "beat": round(self.beat_flash, 3),
@@ -771,6 +799,11 @@ class AudioDspProcessor:
             "hat": round(self.hat_spark, 3),
             "ride": round(self.ride_spark, 3),
             "crash": round(self.crash_spark, 3),
+            "closed_hat": round(self.closed_hat_spark, 3),
+            "open_hat": round(self.open_hat_spark, 3),
+            "studio_ride": round(self.detail_ride, 3),
+            "studio_crash": round(self.detail_crash, 3),
+            "cymbal_detail": detail_event,
             "drop": round(self.drop_heat, 3),
             "bands": [round(float(x), 3) for x in self.sm_bands],
             "device": device_label,
@@ -781,8 +814,9 @@ class AudioDspProcessor:
 class AudioSyncEngine:
     """Single-thread PortAudio WASAPI Loopback studio visualizer with 10.6ms callback & BT delay sync."""
 
-    def __init__(self, on_rgb: Callable[[int, int, int], None]):
+    def __init__(self, on_rgb: Callable[[int, int, int], None], on_frame=None):
         self._on_rgb = on_rgb
+        self._on_frame = on_frame
         self._lock = threading.Lock()
         self._running = False
         self._shutdown = False
@@ -804,6 +838,7 @@ class AudioSyncEngine:
         self.kick_gain = self.snare_gain = self.hat_gain = 1.0
         self.ride_gain = self.crash_gain = 1.0
         self.sub_kick = True
+        self.adaptive_percussion = self.quiet_percussion = self.neural_cymbals = False
         self.solo_band = -1
 
         self.last_error: str = ""
@@ -903,6 +938,9 @@ class AudioSyncEngine:
                     setattr(self, field, max(0.0, min(2.0, float(kwargs[field]))))
             if "sub_kick" in kwargs:
                 self.sub_kick = bool(kwargs["sub_kick"])
+            for name in ("adaptive_percussion", "quiet_percussion", "neural_cymbals"):
+                if name in kwargs:
+                    setattr(self, name, kwargs[name] is True)
             if "solo_band" in kwargs:
                 band = int(kwargs["solo_band"])
                 self.solo_band = band if 0 <= band < 16 else -1
@@ -943,6 +981,9 @@ class AudioSyncEngine:
                 "ride_gain": self.ride_gain,
                 "crash_gain": self.crash_gain,
                 "sub_kick": self.sub_kick,
+                "adaptive_percussion": self.adaptive_percussion,
+                "quiet_percussion": self.quiet_percussion,
+                "neural_cymbals": self.neural_cymbals,
                 "solo_band": self.solo_band,
                 "sensitivity": self.sensitivity,
                 "smoothing": self.smoothing,
@@ -1130,7 +1171,7 @@ class AudioSyncEngine:
                 )
                 stream.start_stream()
 
-                delay_q: Deque[Tuple[float, int, int, int]] = collections.deque(maxlen=40)
+                delay_q = collections.deque(maxlen=40)
                 last_emit = 0.0
                 last_dev_check = time.monotonic()
                 reopen_needed = False
@@ -1171,6 +1212,7 @@ class AudioSyncEngine:
                         ride_gain, crash_gain = self.ride_gain, self.crash_gain
                         kick_gain, snare_gain, hat_gain = self.kick_gain, self.snare_gain, self.hat_gain
                         sub_kick, solo_band = self.sub_kick, self.solo_band
+                        adaptive, quiet, neural = self.adaptive_percussion, self.quiet_percussion, self.neural_cymbals
                         sens = self.sensitivity
                         smooth = self.smoothing
                         floor = self.min_floor
@@ -1203,6 +1245,7 @@ class AudioSyncEngine:
                             band_gains=gains, kick_gain=kick_gain, snare_gain=snare_gain,
                             hat_gain=hat_gain, ride_gain=ride_gain, crash_gain=crash_gain,
                             sub_kick=sub_kick, solo_band=solo_band,
+                            adaptive_percussion=adaptive, quiet_percussion=quiet, neural_cymbals=neural,
                         )
 
                     with self._lock:
@@ -1210,22 +1253,22 @@ class AudioSyncEngine:
 
                     if now - last_emit >= 0.018:
                         last_emit = now
+                        frame = (r, g, b), telem, solo_band >= 0
                         if delay_s > 0.005:
-                            delay_q.append((now + delay_s, r, g, b))
-                            due = None
+                            delay_q.append((now + delay_s, frame))
+                            frame = None
                             while delay_q and delay_q[0][0] <= now:
-                                due = delay_q.popleft()
-                            if due is not None:
-                                try:
-                                    self._on_rgb(due[1], due[2], due[3])
-                                except Exception:
-                                    pass
+                                _, frame = delay_q.popleft()
                         else:
                             delay_q.clear()
+                        if frame is not None:
                             try:
-                                self._on_rgb(r, g, b)
+                                if self._on_frame:
+                                    self._on_frame(*frame)
+                                else:
+                                    self._on_rgb(*frame[0])
                             except Exception:
-                                pass
+                                log.exception("Audio frame output failed")
 
                     if auto_mode and (now - last_dev_check) >= 1.5:
                         last_dev_check = now

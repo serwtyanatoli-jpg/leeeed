@@ -7,6 +7,20 @@ import org.junit.Test
 class AudioSpectrumTest {
     private val gains = DoubleArray(16) { 1.0 }
 
+    @Test fun cymbalTails() {
+        val cases = listOf("closed_hat" to doubleArrayOf(.01, .02, .70),
+            "open_hat" to doubleArrayOf(.15, .04, .70), "crash" to doubleArrayOf(.18, .33, .77))
+        for ((target, values) in cases) {
+            val (tail, snap, spread) = values
+            val detail = CymbalDetail()
+            assertNull(detail.step(1000, .01, "hat", .25, .35, .1, spread, 1.0, 1.0, false, true))
+            for (i in 1..4) {
+                assertNull(detail.step(1000 + i * 10L, .01, null, tail, snap, tail / 2, spread, 1.0, 1.0, false, true))
+            }
+            assertEquals(target, detail.step(1050, .01, null, tail, snap, tail / 2, spread, 1.0, 1.0, false, true))
+        }
+    }
+
     @Test fun cymbalSeparation() {
         for (rate in listOf(44100, 48000, 96000)) {
             val hop = if (rate == 96000) 1024 else 512

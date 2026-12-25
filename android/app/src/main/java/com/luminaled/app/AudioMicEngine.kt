@@ -11,7 +11,7 @@ import java.util.ArrayDeque
 import kotlin.math.*
 
 /** Music lighting from the global mix or continuous microphone PCM. */
-class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
+class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, Boolean) -> Unit) {
     @Volatile var running = false
         private set
     @Volatile var lastError = ""
@@ -78,6 +78,9 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     @Volatile private var rideGain = 1.0
     @Volatile private var crashGain = 1.0
     @Volatile private var subKick = true
+    @Volatile private var adaptivePercussion = false
+    @Volatile private var quietPercussion = false
+    @Volatile private var neuralCymbals = false
     @Volatile private var soloBand = -1
     @Volatile private var subVal = 0.0
     private val smBands = DoubleArray(16)
@@ -92,6 +95,11 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     private var hatSpark = 0.0
     private var rideSpark = 0.0
     private var crashSpark = 0.0
+    @Volatile private var closedHatSpark = 0.0
+    @Volatile private var openHatSpark = 0.0
+    @Volatile private var detailRide = 0.0
+    @Volatile private var detailCrash = 0.0
+    @Volatile private var vocalVal = 0.0
     private var beatFlash = 0.0
     private var eFast = 0.0; private var eSlow = 0.0; private var dropHeat = 0.0
     private var curR = 0.0; private var curG = 0.0; private var curB = 0.0
@@ -99,7 +107,7 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     private var lastSoundMs = 0L
     private val delayQ = ArrayDeque<Quad>(32)
 
-    private data class Quad(val dueMs: Long, val r: Int, val g: Int, val b: Int)
+    private data class Quad(val dueMs: Long, val rgb: Triple<Int, Int, Int>, val levels: DoubleArray, val solo: Boolean)
 
     fun configure(cfg: JSONObject) {
         val wasRunning = running
@@ -147,6 +155,9 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         rideGain = cfg.optDouble("ride_gain", rideGain).coerceIn(0.0, 2.0)
         crashGain = cfg.optDouble("crash_gain", crashGain).coerceIn(0.0, 2.0)
         subKick = cfg.optBoolean("sub_kick", subKick)
+        adaptivePercussion = cfg.optBoolean("adaptive_percussion", adaptivePercussion)
+        quietPercussion = cfg.optBoolean("quiet_percussion", quietPercussion)
+        neuralCymbals = cfg.optBoolean("neural_cymbals", neuralCymbals)
         soloBand = cfg.optInt("solo_band", soloBand).takeIf { it in 0..15 } ?: -1
         if (wasRunning && oldSrc != sourceMode) {
             stop()
@@ -174,6 +185,9 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         put("ride_gain", rideGain)
         put("crash_gain", crashGain)
         put("sub_kick", subKick)
+        put("adaptive_percussion", adaptivePercussion)
+        put("quiet_percussion", quietPercussion)
+        put("neural_cymbals", neuralCymbals)
         put("solo_band", soloBand)
         put("sensitivity", sensitivity)
         put("smoothing", smoothing)
@@ -187,6 +201,11 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     }
 
     fun getTelemetryJson(): JSONObject = JSONObject().apply {
+        put("closed_hat", closedHatSpark)
+        put("open_hat", openHatSpark)
+        put("studio_ride", detailRide)
+        put("studio_crash", detailCrash)
+        put("vocal", vocalVal)
         put("sub", subVal)
         put("bass", bassVal)
         put("mid", midVal)
@@ -205,6 +224,7 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
     }
 
     private fun resetDsp() {
+        closedHatSpark = 0.0; openHatSpark = 0.0; detailRide = 0.0; detailCrash = 0.0
         smBands.fill(0.0)
         smB = 0.0; sm808 = 0.0; smM = 0.0; smV = 0.0; smH = 0.0
         beatIdx = 0
@@ -286,7 +306,8 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
 
     private fun processSpectrum(dsp: AudioSpectrum) {
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        dsp.analyze(nowMs, sensitivity, bandGains, kickGain, snareGain, hatGain, rideGain, crashGain)
+        dsp.analyze(nowMs, sensitivity, bandGains, kickGain, snareGain, hatGain, rideGain, crashGain,
+            adaptivePercussion, quietPercussion, neuralCymbals)
         val sm = smoothing
         val frames = dsp.elapsed
         val retention = (sm * 0.65).pow(frames)
@@ -300,6 +321,7 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         sm808 = envelope(sm808, dsp.sub)
         smM = envelope(smM, dsp.mid)
         smV = envelope(smV, dsp.vocal)
+        vocalVal = smV
         smH = envelope(smH, dsp.high)
         subVal = sm808
         if (dsp.bass + dsp.mid + dsp.high > 0.05) lastSoundMs = nowMs
@@ -312,6 +334,10 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
         hatSpark = if (dsp.hatHit) 1.0 else hatSpark * 0.68.pow(frames)
         rideSpark = if (dsp.rideHit) 1.0 else rideSpark * 0.84.pow(frames)
         crashSpark = if (dsp.crashHit) 1.0 else crashSpark * 0.93.pow(frames)
+        closedHatSpark = if (dsp.detailEvent == "closed_hat" && hatGain > 0) 1.0 else closedHatSpark * 0.62.pow(frames)
+        openHatSpark = if (dsp.detailEvent == "open_hat" && hatGain > 0) 1.0 else openHatSpark * 0.87.pow(frames)
+        detailRide = if (dsp.detailEvent == "ride" && rideGain > 0) 1.0 else detailRide * 0.84.pow(frames)
+        detailCrash = if (dsp.detailEvent == "crash" && crashGain > 0) 1.0 else detailCrash * 0.93.pow(frames)
         val intensity = 0.45 * dsp.bass + 0.35 * dsp.mid + 0.20 * dsp.high
         val seconds = frames * 0.01067
         eFast += (intensity - eFast) * (1 - exp(-seconds / 0.075))
@@ -465,17 +491,20 @@ class AudioMicEngine(private val onRgb: (Int, Int, Int) -> Unit) {
             val r = curR.roundToInt().coerceIn(0, 255)
             val g = curG.roundToInt().coerceIn(0, 255)
             val b = curB.roundToInt().coerceIn(0, 255)
+            val frame = Quad(nowMs + delayMs, Triple(r, g, b),
+                doubleArrayOf(sm808, kickFlash, snareFlash, smV, closedHatSpark, openHatSpark, detailRide, detailCrash),
+                selected >= 0)
             if (delayMs > 5) {
                 if (delayQ.size >= 32) delayQ.removeFirst()
-                delayQ.addLast(Quad(nowMs + delayMs, r, g, b))
+                delayQ.addLast(frame)
                 var due: Quad? = null
                 while (delayQ.isNotEmpty() && delayQ.first().dueMs <= nowMs) {
                     due = delayQ.removeFirst()
                 }
-                if (due != null) onRgb(due.r, due.g, due.b)
+                if (due != null) onFrame(due.rgb, due.levels, due.solo)
             } else {
                 delayQ.clear()
-                onRgb(r, g, b)
+                onFrame(frame.rgb, frame.levels, frame.solo)
             }
         }
     }

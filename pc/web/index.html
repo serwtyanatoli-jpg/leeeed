@@ -85,8 +85,8 @@
           <span>Экран</span>
         </button>
         <button class="nav-item" data-tab="timers">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>
-          <span>Таймеры</span>
+          <svg viewBox="0 0 24 24"><path d="M13 2 4.5 13h6L10 22l9.5-12h-6L13 2z"/></svg>
+          <span id="automation-nav-label">Умный ПК</span>
         </button>
         <button class="nav-item" data-tab="device">
           <svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4.5V2.5L17 7 7 17"/></svg>
@@ -233,7 +233,7 @@
                 <h2>Быстрые сцены</h2>
                 <span class="micro-badge">50 FPS Flow</span>
               </div>
-              <button class="btn-ghost btn-xs" id="btn-all-scenes-count" data-goto="scenes">Все сцены →</button>
+              <button class="btn-ghost btn-xs" id="btn-all-scenes-count" data-goto="scenes" data-goto-sub="scene-gallery">Все сцены →</button>
             </div>
             <div class="quick-scenes-grid" id="quick-scenes-grid"></div>
           </div>
@@ -241,30 +241,161 @@
 
         <!-- ==================== TAB 2: SCENES GALLERY ==================== -->
         <section class="page" id="page-scenes">
-          <div class="card toolbar-card">
-            <div class="toolbar-top">
-              <div class="search-wrap">
-                <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-                <input type="text" id="scene-search" placeholder="Поиск сцены..." />
-              </div>
-              <div class="row-gap">
-                <button class="btn-ghost btn-sm" id="btn-reset-defaults" title="Восстановить стандартные сцены">↻ Стандартные</button>
-                <button class="btn-primary btn-sm" id="btn-new-scene">+ Создать</button>
-              </div>
-            </div>
-            <div class="cat-pills" id="scene-categories">
-              <button class="chip active" data-cat="all">Все</button>
-              <button class="chip" data-cat="__fav__">★ Избранные</button>
-              <button class="chip" data-cat="Романтика">Романтика</button>
-              <button class="chip" data-cat="Быт и День">Быт и День</button>
-              <button class="chip" data-cat="Необычные">Необычные</button>
-              <button class="chip" data-cat="Атмосфера">Атмосфера</button>
-              <button class="chip" data-cat="Праздник">Праздник</button>
-              <button class="chip" data-cat="Мои">Мои</button>
-            </div>
+          <div class="subtab-bar" id="scene-subtabs" aria-label="Виды сцен">
+            <button class="subtab-btn active" data-sub="scene-gallery">Галерея</button>
+            <button class="subtab-btn" data-sub="auto-live">Живые эффекты</button>
           </div>
 
-          <div class="scenes-grid" id="scenes-grid"></div>
+          <div class="subtab-pane active" id="sub-scene-gallery">
+            <div class="card toolbar-card">
+              <div class="toolbar-top">
+                <div class="search-wrap">
+                  <svg class="ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                  <input type="text" id="scene-search" placeholder="Поиск сцены..." />
+                </div>
+                <div class="row-gap">
+                  <button class="btn-ghost btn-sm" id="btn-reset-defaults" title="Восстановить стандартные сцены">↻ Стандартные</button>
+                  <button class="btn-primary btn-sm" id="btn-new-scene">+ Создать</button>
+                </div>
+              </div>
+              <div class="cat-pills" id="scene-categories">
+                <button class="chip active" data-cat="all">Все</button>
+                <button class="chip" data-cat="__fav__">★ Избранные</button>
+                <button class="chip" data-cat="Романтика">Романтика</button>
+                <button class="chip" data-cat="Быт и День">Быт и День</button>
+                <button class="chip" data-cat="Необычные">Необычные</button>
+                <button class="chip" data-cat="Атмосфера">Атмосфера</button>
+                <button class="chip" data-cat="Праздник">Праздник</button>
+                <button class="chip" data-cat="Мои">Мои</button>
+              </div>
+            </div>
+
+            <div class="scenes-grid" id="scenes-grid"></div>
+          </div>
+
+          <div class="subtab-pane" id="sub-auto-live">
+            <div class="grid-2">
+              <!-- Live Weather -->
+              <div class="card pc-feature">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Живая погода за окном <span class="tip-q" data-tip="Получает реальную погоду и время заката/рассвета через Open-Meteo (бесплатно, без ключей) и оживляет ленту: дождь, гроза, снег, закат или звёздная ночь">?</span></h2>
+                    <p class="sub">Реальная атмосфера вашего города в 50 FPS</p>
+                  </div>
+                  <button class="btn-primary btn-sm" id="btn-start-weather">Включить</button>
+                </div>
+
+                <div class="weather-hero" id="weather-hero">
+                  <div>
+                    <div class="weather-temp" id="weather-temp">—°</div>
+                    <div class="sub" id="weather-desc">Укажите город или оставьте пустым (авто по IP)</div>
+                  </div>
+                  <div class="weather-meta" id="weather-sun">🌅 — · 🌇 —</div>
+                </div>
+
+                <div class="inline-select-row" style="margin-top:10px;">
+                  <input type="text" id="weather-city" placeholder="Город (например: Москва, Алматы, Астана)" />
+                  <button class="btn-secondary btn-sm" id="btn-refresh-weather" style="flex-shrink:0;">↻ Погода</button>
+                </div>
+              </div>
+
+              <!-- PC Thermal & Load Glow -->
+              <div class="card pc-feature">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Пульс ПК · CPU / GPU <span class="tip-q" data-tip="Лента плавно меняет цвет от прохладного циана до тревожного алого в зависимости от температуры видеокарты NVIDIA или загрузки процессора">?</span></h2>
+                    <p class="sub" id="pcmon-gpu-name">Аппаратная телеметрия Windows</p>
+                  </div>
+                  <button class="btn-primary btn-sm" id="btn-start-pcmon">Включить</button>
+                </div>
+
+                <div class="diag-grid" style="margin-top:8px;">
+                  <div class="diag-cell">
+                    <span class="micro-label">GPU Темп</span>
+                    <strong id="pcmon-gpu-temp">— °C</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">GPU Нагр.</span>
+                    <strong id="pcmon-gpu-pct">— %</strong>
+                  </div>
+                  <div class="diag-cell">
+                    <span class="micro-label">CPU Нагр.</span>
+                    <strong id="pcmon-cpu-pct">— %</strong>
+                  </div>
+                </div>
+
+                <div class="thermal-bar"><div class="thermal-needle" id="pcmon-needle" style="left:12%;"></div></div>
+
+                <div class="inline-controls" style="margin-top:10px;">
+                  <select id="pcmon-metric">
+                    <option value="gpu_temp">Температура GPU (°C)</option>
+                    <option value="gpu_load">Загрузка GPU (%)</option>
+                    <option value="cpu_load">Загрузка CPU (%)</option>
+                    <option value="auto">Авто (макс. GPU / CPU)</option>
+                  </select>
+                  <label class="check-row"><input type="checkbox" id="pcmon-pulse-hot" checked /> Пульс при &gt;80°C</label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Reactive Keyboard & Mouse Card -->
+            <div class="card pc-feature" style="margin-top:14px;">
+              <div class="card-head compact">
+                <div>
+                  <h2>Реакция на клавиатуру и мышь <span class="tip-q" data-tip="Каждое нажатие клавиши или клик мыши даёт мягкую световую волну на ленте. Символы и текст НЕ читаются и НЕ сохраняются — только факт импульса">?</span></h2>
+                  <p class="sub">Игровая и печатная подсветка с 50 FPS физикой затухания</p>
+                </div>
+                <div class="row-gap" style="flex-shrink:0;">
+                  <button class="btn-ghost btn-sm" id="btn-reactive-reset" data-tip="Сбросить ползунки и стиль реакции на стандартные значения">↺ Сбросить</button>
+                  <button class="btn-primary btn-sm" id="btn-start-reactive">Включить</button>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top:10px;">
+                <div class="stack">
+                  <div class="field">
+                    <label>Стиль реакции</label>
+                    <div class="segmented" id="reactive-style-seg">
+                      <button class="seg-btn active" data-rstyle="neon_wave">Неон-волна</button>
+                      <button class="seg-btn" data-rstyle="cyber_pulse">Кибер-импульс</button>
+                      <button class="seg-btn" data-rstyle="gamer_hit">Ритм-геймер</button>
+                    </div>
+                  </div>
+                  <div class="row-gap">
+                    <label class="check-row"><input type="checkbox" id="reactive-kb" checked /> Клавиатура</label>
+                    <label class="check-row"><input type="checkbox" id="reactive-mouse" checked /> Мышь</label>
+                    <label class="check-row" style="margin-left:auto;">Фон <input type="color" id="reactive-base" value="#161038" /></label>
+                    <label class="check-row">Вспышка <input type="color" id="reactive-accent" value="#00e5ff" /></label>
+                  </div>
+                </div>
+                <div class="stack">
+                  <div class="slider-row">
+                    <span>Чувствительность</span>
+                    <input type="range" id="reactive-sens" min="0.3" max="2.0" step="0.05" value="1.0" />
+                    <span class="val-badge" id="reactive-sens-val">1.00×</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Шлейф свечения</span>
+                    <input type="range" id="reactive-decay" min="0.75" max="0.96" step="0.01" value="0.88" />
+                    <span class="val-badge" id="reactive-decay-val">88%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card section-gap">
+              <h2>Встроенные эффекты ленты</h2>
+              <p class="sub">Выполняются на контроллере ленты без ПК и телефона.</p>
+              <div class="inline-select-row" style="margin-top:8px;">
+                <select id="hw-mode-select"></select>
+                <button class="btn-secondary btn-sm" id="btn-hw-mode-apply" style="flex-shrink:0;">Включить</button>
+              </div>
+              <div class="slider-row" style="margin-top:10px;">
+                <span>Скорость</span>
+                <input type="range" id="hw-speed-slider" min="0" max="100" value="60" />
+                <span class="val-badge" id="hw-speed-val">60%</span>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ==================== TAB 3: VISUAL TIMELINE EDITOR ==================== -->
@@ -556,6 +687,67 @@
               </div>
             </div>
           </div>
+          <div class="card music-studio" id="music-studio">
+            <div class="card-head"><h2>Световая студия</h2></div>
+            <details open>
+              <summary>Световой микшер</summary>
+              <label class="check-row"><input type="checkbox" id="studio-mixer"> Использовать микшер вместо реакции из списка</label>
+              <div id="studio-channels" class="studio-channels"></div>
+              <label class="studio-field" id="studio-screen-row">
+                <span>Экран + музыка</span>
+                <input type="range" id="studio-screen" min="0" max="100" step="5" value="0">
+                <output id="studio-screen-value">0%</output>
+              </label>
+              <button class="btn-secondary btn-sm hidden" id="studio-screen-access">Захватить экран Android</button>
+              <label class="check-row"><input type="checkbox" id="studio-adaptive"> Автоподстройка чувствительности к ударным</label>
+              <label class="check-row"><input type="checkbox" id="studio-neural"> <span>Локальная нейросеть для тарелок <span id="studio-neural-hint">(эксперимент)</span></span></label>
+              <label class="check-row"><input type="checkbox" id="studio-quiet"> Выделять тихие хэты</label>
+            </details>
+            <details>
+              <summary>Запись и репетиция</summary>
+              <p class="sub">До 60 секунд цвета и световых акцентов. Сцена открывается в редакторе и сохраняется без аудио.</p>
+              <div class="studio-actions">
+                <button class="btn-primary btn-sm" id="studio-record">Записать свет</button>
+                <button class="btn-secondary btn-sm" id="studio-edit-recording" disabled>Открыть в редакторе</button>
+                <button class="btn-secondary btn-sm" id="studio-replay">Повторить последние 10 секунд</button>
+                <button class="btn-ghost btn-sm" id="studio-preset-a">Запомнить микс A</button>
+              </div>
+              <div id="studio-comparison" class="studio-comparison hidden">
+                <figure><div id="studio-preview-a"></div><figcaption id="studio-caption-a">Записанный свет</figcaption></figure>
+                <figure><div id="studio-preview-b"></div><figcaption>B · текущий микшер</figcaption></figure>
+              </div>
+              <p class="sub" id="studio-capture-status" role="status"></p>
+            </details>
+            <details>
+              <summary>Дополнительные ленты</summary>
+              <p class="sub">Добавьте до трёх лент из результатов поиска Bluetooth. Роли «Бас» и «Ударные» работают в цветомузыке.</p>
+              <div id="studio-strips"></div>
+              <button class="btn-secondary btn-sm" id="studio-find-strips">Найти ленты</button>
+            </details>
+            <details>
+              <summary>Палитра из изображения</summary>
+              <label id="studio-drop" class="studio-drop">
+                <span>Выберите или перетащите изображение</span>
+                <input type="file" id="studio-image" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
+              </label>
+              <div id="studio-image-colors" class="studio-actions"></div>
+              <div class="studio-actions hidden" id="studio-image-actions">
+                <button class="btn-secondary btn-sm" id="studio-image-favorites">В избранное</button>
+                <button class="btn-secondary btn-sm" id="studio-image-apply">В цветомузыку</button>
+                <button class="btn-ghost btn-sm" id="studio-image-scene">Создать сцену</button>
+              </div>
+            </details>
+            <details>
+              <summary>Ночной профиль</summary>
+              <label class="check-row"><input type="checkbox" id="studio-night"> Ограничивать яркость и смягчать вспышки в программных эффектах</label>
+              <div class="studio-night-fields">
+                <label>С <input type="time" id="studio-night-start" value="22:00"></label>
+                <label>До <input type="time" id="studio-night-end" value="07:00"></label>
+                <label>Яркость, % <input type="number" id="studio-night-cap" min="1" max="100" value="25"></label>
+                <label>Плавность, мс <input type="number" id="studio-night-fade" min="150" max="2000" step="50" value="450"></label>
+              </div>
+            </details>
+          </div>
         </section>
 
         <!-- ==================== TAB 5: ZERO-FREEZE DXGI AMBILIGHT ==================== -->
@@ -681,17 +873,61 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 6: SMART HUB (TIMERS · LIVE · SMART PC · YANDEX ALICE) ==================== -->
+        <!-- ==================== TAB 6: SMART PC ==================== -->
         <section class="page" id="page-timers">
-          <div class="subtab-bar" id="auto-subtabs">
-            <button class="subtab-btn active" data-sub="auto-timers">Таймеры и Помодоро</button>
-            <button class="subtab-btn" data-sub="auto-live">Живые режимы</button>
-            <button class="subtab-btn pc-feature" data-sub="auto-smart">Умный ПК</button>
-            <button class="subtab-btn pc-feature" data-sub="auto-alice">Яндекс Алиса</button>
+          <div class="active-sleep-timer hidden" id="active-sleep-timer">
+            <div class="active-sleep-timer-status">
+              <svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>
+              <span>Лента погаснет через <strong id="sleep-countdown" role="timer"></strong></span>
+            </div>
+            <button class="btn-ghost btn-sm" id="btn-cancel-sleep" aria-label="Отменить таймер сна">Отменить</button>
+          </div>
+          <div class="subtab-bar" id="auto-subtabs" aria-label="Автоматизация света">
+            <button class="subtab-btn active" data-sub="auto-timers">Таймеры</button>
+            <button class="subtab-btn" data-sub="auto-schedule">Расписание</button>
+            <button class="subtab-btn pc-feature" data-sub="auto-smart">Правила ПК</button>
           </div>
 
-          <!-- Sub-tab 1: Timers, Circadian & Light Pomodoro -->
           <div class="subtab-pane active" id="sub-auto-timers">
+            <div class="grid-2 automation-grid">
+              <div class="card">
+                <h2>Таймер сна</h2>
+                <p class="sub">Лента плавно погаснет за выбранное время.</p>
+                <div class="chip-row" style="margin-top:8px;">
+                  <button class="chip" data-sleep="5">5 мин</button>
+                  <button class="chip" data-sleep="15">15 мин</button>
+                  <button class="chip" data-sleep="30">30 мин</button>
+                  <button class="chip" data-sleep="60">60 мин</button>
+                </div>
+              </div>
+
+              <div class="card pc-feature">
+                <div class="card-head compact">
+                  <div>
+                    <h2>Световой Помодоро <span class="tip-q" data-tip="Фокус-таймер без резких будильников: во время работы горит ровный дневной свет, за 1 мин до конца мягкий янтарь, а на отдыхе — бирюзовый океан">?</span></h2>
+                    <p class="sub" id="pomo-phase-label">Готов к сессии фокуса</p>
+                  </div>
+                  <span class="micro-badge" id="pomo-cycle-badge">Цикл 1/4</span>
+                </div>
+                <div class="pomo-hero">
+                  <div class="pomo-clock" id="pomo-clock">25:00</div>
+                  <div class="row-gap">
+                    <button class="btn-primary btn-sm" id="btn-pomo-start">Старт</button>
+                    <button class="btn-secondary btn-sm hidden" id="btn-pomo-pause">Пауза</button>
+                    <button class="btn-ghost btn-sm hidden" id="btn-pomo-skip">Дальше</button>
+                    <button class="btn-ghost btn-sm hidden" id="btn-pomo-stop">Стоп</button>
+                  </div>
+                </div>
+                <div class="pomo-inputs">
+                  <label class="field"><span>Фокус (мин)</span><input type="number" id="pomo-work" min="1" max="90" value="25" /></label>
+                  <label class="field"><span>Отдых (мин)</span><input type="number" id="pomo-break" min="1" max="30" value="5" /></label>
+                  <label class="field"><span>Циклов</span><input type="number" id="pomo-cycles" min="1" max="12" value="4" /></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subtab-pane" id="sub-auto-schedule">
             <div class="grid-2">
               <div class="stack">
                 <div class="card">
@@ -704,18 +940,6 @@
                   </div>
 
                   <div class="circadian-chart-wrap" id="circadian-chart"></div>
-
-                  <div class="divider"></div>
-
-                  <h3>Плавное выключение перед сном</h3>
-                  <p class="sub" id="sleep-status">Таймер сна не активен</p>
-                  <div class="chip-row" style="margin-top:8px;">
-                    <button class="chip" data-sleep="5">5 мин</button>
-                    <button class="chip" data-sleep="15">15 мин</button>
-                    <button class="chip" data-sleep="30">30 мин</button>
-                    <button class="chip" data-sleep="60">60 мин</button>
-                    <button class="chip danger hidden" id="btn-cancel-sleep">Отменить</button>
-                  </div>
                 </div>
 
                 <div class="card">
@@ -746,34 +970,9 @@
               </div>
 
               <div class="stack">
-                <!-- Light Pomodoro Focus Timer -->
-                <div class="card pc-feature">
-                  <div class="card-head compact">
-                    <div>
-                      <h2>Световой Помодоро <span class="tip-q" data-tip="Фокус-таймер без резких будильников: во время работы горит ровный дневной свет, за 1 мин до конца мягкий янтарь, а на отдыхе — бирюзовый океан">?</span></h2>
-                      <p class="sub" id="pomo-phase-label">Готов к сессии фокуса</p>
-                    </div>
-                    <span class="micro-badge" id="pomo-cycle-badge">Цикл 1/4</span>
-                  </div>
-                  <div class="pomo-hero">
-                    <div class="pomo-clock" id="pomo-clock">25:00</div>
-                    <div class="row-gap">
-                      <button class="btn-primary btn-sm" id="btn-pomo-start">Старт</button>
-                      <button class="btn-secondary btn-sm hidden" id="btn-pomo-pause">Пауза</button>
-                      <button class="btn-ghost btn-sm hidden" id="btn-pomo-skip">Дальше</button>
-                      <button class="btn-ghost btn-sm hidden" id="btn-pomo-stop">Стоп</button>
-                    </div>
-                  </div>
-                  <div class="pomo-inputs">
-                    <label class="field"><span>Фокус (мин)</span><input type="number" id="pomo-work" min="1" max="90" value="25" /></label>
-                    <label class="field"><span>Отдых (мин)</span><input type="number" id="pomo-break" min="1" max="30" value="5" /></label>
-                    <label class="field"><span>Циклов</span><input type="number" id="pomo-cycles" min="1" max="12" value="4" /></label>
-                  </div>
-                </div>
-
                 <div class="card">
-                  <h2>Аппаратный таймер в чипе</h2>
-                  <p class="sub">Сработает внутри ленты даже при выключенном ПК и телефоне.</p>
+                  <h2>Расписание на ленте</h2>
+                  <p class="sub">Включение или выключение по дням недели. Работает даже при выключенном ПК и телефоне.</p>
                   <div class="inline-controls" style="margin-top:10px;">
                     <input type="time" id="hw-timer-time" value="23:30" />
                     <select id="hw-timer-action">
@@ -794,138 +993,12 @@
                     <button class="btn-primary btn-sm" id="btn-hw-timer-save">Записать в ленту</button>
                     <button class="btn-ghost btn-sm" id="btn-hw-timer-disable">Отключить</button>
                   </div>
-
-                  <div class="divider"></div>
-
-                  <h3>Автономные режимы контроллера</h3>
-                  <p class="sub">Работают без ПК/телефона внутри микросхемы ELK-BLEDOM.</p>
-                  <div class="inline-select-row" style="margin-top:8px;">
-                    <select id="hw-mode-select"></select>
-                    <button class="btn-secondary btn-sm" id="btn-hw-mode-apply" style="flex-shrink:0;">Вкл</button>
-                  </div>
-                  <div class="slider-row" style="margin-top:10px;">
-                    <span>Скорость</span>
-                    <input type="range" id="hw-speed-slider" min="0" max="100" value="60" />
-                    <span class="val-badge" id="hw-speed-val">60%</span>
-                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Sub-tab 2: Live Atmospheric & Interactive Modes -->
-          <div class="subtab-pane" id="sub-auto-live">
-            <div class="grid-2">
-              <!-- Live Weather -->
-              <div class="card pc-feature">
-                <div class="card-head compact">
-                  <div>
-                    <h2>Живая погода за окном <span class="tip-q" data-tip="Получает реальную погоду и время заката/рассвета через Open-Meteo (бесплатно, без ключей) и оживляет ленту: дождь, гроза, снег, закат или звёздная ночь">?</span></h2>
-                    <p class="sub">Реальная атмосфера вашего города в 50 FPS</p>
-                  </div>
-                  <button class="btn-primary btn-sm" id="btn-start-weather">Включить</button>
-                </div>
-
-                <div class="weather-hero" id="weather-hero">
-                  <div>
-                    <div class="weather-temp" id="weather-temp">—°</div>
-                    <div class="sub" id="weather-desc">Укажите город или оставьте пустым (авто по IP)</div>
-                  </div>
-                  <div class="weather-meta" id="weather-sun">🌅 — · 🌇 —</div>
-                </div>
-
-                <div class="inline-select-row" style="margin-top:10px;">
-                  <input type="text" id="weather-city" placeholder="Город (например: Москва, Алматы, Астана)" />
-                  <button class="btn-secondary btn-sm" id="btn-refresh-weather" style="flex-shrink:0;">↻ Погода</button>
-                </div>
-              </div>
-
-              <!-- PC Thermal & Load Glow -->
-              <div class="card pc-feature">
-                <div class="card-head compact">
-                  <div>
-                    <h2>Пульс ПК · CPU / GPU <span class="tip-q" data-tip="Лента плавно меняет цвет от прохладного циана до тревожного алого в зависимости от температуры видеокарты NVIDIA или загрузки процессора">?</span></h2>
-                    <p class="sub" id="pcmon-gpu-name">Аппаратная телеметрия Windows</p>
-                  </div>
-                  <button class="btn-primary btn-sm" id="btn-start-pcmon">Включить</button>
-                </div>
-
-                <div class="diag-grid" style="margin-top:8px;">
-                  <div class="diag-cell">
-                    <span class="micro-label">GPU Темп</span>
-                    <strong id="pcmon-gpu-temp">— °C</strong>
-                  </div>
-                  <div class="diag-cell">
-                    <span class="micro-label">GPU Нагр.</span>
-                    <strong id="pcmon-gpu-pct">— %</strong>
-                  </div>
-                  <div class="diag-cell">
-                    <span class="micro-label">CPU Нагр.</span>
-                    <strong id="pcmon-cpu-pct">— %</strong>
-                  </div>
-                </div>
-
-                <div class="thermal-bar"><div class="thermal-needle" id="pcmon-needle" style="left:12%;"></div></div>
-
-                <div class="inline-controls" style="margin-top:10px;">
-                  <select id="pcmon-metric">
-                    <option value="gpu_temp">Температура GPU (°C)</option>
-                    <option value="gpu_load">Загрузка GPU (%)</option>
-                    <option value="cpu_load">Загрузка CPU (%)</option>
-                    <option value="auto">Авто (макс. GPU / CPU)</option>
-                  </select>
-                  <label class="check-row"><input type="checkbox" id="pcmon-pulse-hot" checked /> Пульс при &gt;80°C</label>
-                </div>
-              </div>
-            </div>
-
-            <!-- Reactive Keyboard & Mouse Card -->
-            <div class="card pc-feature" style="margin-top:14px;">
-              <div class="card-head compact">
-                <div>
-                  <h2>Реакция на клавиатуру и мышь <span class="tip-q" data-tip="Каждое нажатие клавиши или клик мыши даёт мягкую световую волну на ленте. Символы и текст НЕ читаются и НЕ сохраняются — только факт импульса">?</span></h2>
-                  <p class="sub">Игровая и печатная подсветка с 50 FPS физикой затухания</p>
-                </div>
-                <div class="row-gap" style="flex-shrink:0;">
-                  <button class="btn-ghost btn-sm" id="btn-reactive-reset" data-tip="Сбросить ползунки и стиль реакции на стандартные значения">↺ Сбросить</button>
-                  <button class="btn-primary btn-sm" id="btn-start-reactive">Включить</button>
-                </div>
-              </div>
-
-              <div class="grid-2" style="margin-top:10px;">
-                <div class="stack">
-                  <div class="field">
-                    <label>Стиль реакции</label>
-                    <div class="segmented" id="reactive-style-seg">
-                      <button class="seg-btn active" data-rstyle="neon_wave">Неон-волна</button>
-                      <button class="seg-btn" data-rstyle="cyber_pulse">Кибер-импульс</button>
-                      <button class="seg-btn" data-rstyle="gamer_hit">Ритм-геймер</button>
-                    </div>
-                  </div>
-                  <div class="row-gap">
-                    <label class="check-row"><input type="checkbox" id="reactive-kb" checked /> Клавиатура</label>
-                    <label class="check-row"><input type="checkbox" id="reactive-mouse" checked /> Мышь</label>
-                    <label class="check-row" style="margin-left:auto;">Фон <input type="color" id="reactive-base" value="#161038" /></label>
-                    <label class="check-row">Вспышка <input type="color" id="reactive-accent" value="#00e5ff" /></label>
-                  </div>
-                </div>
-                <div class="stack">
-                  <div class="slider-row">
-                    <span>Чувствительность</span>
-                    <input type="range" id="reactive-sens" min="0.3" max="2.0" step="0.05" value="1.0" />
-                    <span class="val-badge" id="reactive-sens-val">1.00×</span>
-                  </div>
-                  <div class="slider-row">
-                    <span>Шлейф свечения</span>
-                    <input type="range" id="reactive-decay" min="0.75" max="0.96" step="0.01" value="0.88" />
-                    <span class="val-badge" id="reactive-decay-val">88%</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Sub-tab 3: Smart PC (Light Alerts, Idle Dim, Multi-App Profiles, Floating HUD) -->
+          <!-- PC rules -->
           <div class="subtab-pane pc-feature" id="sub-auto-smart">
             <div class="grid-2">
               <!-- Smart Light Alerts -->
@@ -970,7 +1043,7 @@
                 </div>
               </div>
 
-              <!-- Idle Dim + Floating Quick HUD -->
+              <!-- Idle and Windows lock -->
               <div class="stack">
                 <div class="card">
                   <div class="card-head compact">
@@ -1002,10 +1075,10 @@
                 <div class="card pc-native-only">
                   <div class="card-head compact">
                     <div>
-                      <h3>Плавающий мини-пульт (HUD)</h3>
-                      <p class="sub">Поверх всех окон и игр по клавише <kbd>Ctrl+Alt+Space</kbd></p>
+                      <h2>Блокировка ПК</h2>
+                      <p class="sub">Выключать ленту при блокировке Windows</p>
                     </div>
-                    <button class="btn-primary btn-sm" id="btn-toggle-overlay">Открыть пульт</button>
+                    <label class="switch"><input type="checkbox" id="set-autolock" aria-label="Выключать ленту при блокировке Windows" /><span></span></label>
                   </div>
                 </div>
               </div>
@@ -1015,7 +1088,7 @@
             <div class="card" style="margin-top:14px;">
               <div class="card-head compact">
                 <div>
-                  <h2>Мульти-профили под приложения <span class="tip-q" data-tip="leeeed сам меняет режим подсветки в зависимости от активного окна (игры → Ambilight, музыка → Цветомузыка, редактор → Фокус) и возвращает всё обратно при выходе">?</span></h2>
+                  <h2>Профили приложений <span class="tip-q" data-tip="leeeed сам меняет режим подсветки в зависимости от активного окна (игры → Ambilight, музыка → Цветомузыка, редактор → Фокус) и возвращает всё обратно при выходе">?</span></h2>
                   <p class="sub">Автопереключение режимов и сцен по активному .exe</p>
                 </div>
                 <div class="row-gap">
@@ -1024,140 +1097,6 @@
                 </div>
               </div>
               <div class="profiles-list" id="profiles-list"></div>
-            </div>
-          </div>
-
-          <!-- Sub-tab 4: Yandex Alice Smart Home & MQTT WQTT Hub -->
-          <div class="subtab-pane pc-feature" id="sub-auto-alice">
-            <!-- Alice Hero & Quick Command Tester -->
-            <div class="card alice-hero-card">
-              <div class="card-head compact">
-                <div>
-                  <div class="row-gap">
-                    <h2>Яндекс Алиса × leeeed</h2>
-                    <span class="micro-badge ok">Умный дом API</span>
-                    <span class="micro-badge" id="alice-mqtt-badge">MQTT откл.</span>
-                  </div>
-                  <p class="sub">Bluetooth к Яндекс Лайт не нужен — команды идут по Wi-Fi через облако Яндекса прямо в leeeed на ПК.</p>
-                </div>
-              </div>
-              <div class="alice-demo-row">
-                <span class="micro-label" style="margin-right:4px;">Тест команд:</span>
-                <button class="chip" data-alice-test="color" data-alice-val="ff0838">🔴 Красный</button>
-                <button class="chip" data-alice-test="scene" data-alice-val="rouge_room">🍷 Красная комната</button>
-                <button class="chip" data-alice-test="ambilight" data-alice-val="">🎬 Режим кино</button>
-                <button class="chip" data-alice-test="audio" data-alice-val="">🎵 Цветомузыка</button>
-                <button class="chip" data-alice-test="brightness" data-alice-val="30">💡 Яркость 30%</button>
-              </div>
-            </div>
-
-            <div class="grid-2" style="margin-top:14px;">
-              <!-- Method 1: Free Private Yandex Smart Home Skill + Webhooks -->
-              <div class="card">
-                <div class="card-head compact">
-                  <div>
-                    <h3>1. Приватный навык Яндекс + Вебхуки <span class="tip-q" data-tip="Полностью бесплатный способ: создаёте личный навык «Умный дом» в dialogs.yandex.ru (модерация не нужна), пробрасываете порт 18477 через бесплатный HTTPS-туннель (CloudPub / Tuna / Cloudflare) — и лента появляется в «Доме с Алисой»!">?</span></h3>
-                    <p class="sub">Бесплатно · Полный RGB, яркость, сцены и режимы</p>
-                  </div>
-                  <span class="micro-badge ok">Бесплатно</span>
-                </div>
-
-                <div class="grid-2" style="gap:8px;margin-top:8px;">
-                  <div class="field">
-                    <label>Имя для Алисы</label>
-                    <input type="text" id="alice-dev-name" value="Подсветка" placeholder="Подсветка" />
-                  </div>
-                  <div class="field">
-                    <label>Комната</label>
-                    <input type="text" id="alice-room-name" value="Комната" placeholder="Комната" />
-                  </div>
-                </div>
-
-                <div class="field" style="margin-top:8px;">
-                  <label>Внешний HTTPS-адрес туннеля <span class="tip-q" data-tip="Вставьте ваш HTTPS-адрес из бесплатного туннеля до порта 18477 (например https://xxx.tuna.am или CloudPub / Cloudflare) — адреса ниже подставятся автоматически">?</span></label>
-                  <input type="text" id="alice-public-url" placeholder="https://my-leeeed.tuna.am (туннель → порт 18477)" />
-                </div>
-
-                <div class="toggle-row" style="margin-top:8px;">
-                  <span>Виртуальные кнопки (Кино, Музыка, Красная комната, Погода)</span>
-                  <label class="switch"><input type="checkbox" id="alice-switches" checked /><span></span></label>
-                </div>
-
-                <div class="row-gap" style="margin-top:10px;">
-                  <button class="btn-primary btn-sm" id="btn-alice-save">Сохранить</button>
-                  <button class="btn-ghost btn-sm" id="btn-alice-regen-token">↻ Новый токен</button>
-                </div>
-
-                <div class="divider"></div>
-
-                <div class="alice-copy-list" id="alice-yandex-urls"></div>
-
-                <details class="alice-details">
-                  <summary>Простые вебхуки (для «Домовёнка Кузи» / ярлыков)</summary>
-                  <div class="alice-copy-list" id="alice-webhook-urls" style="margin-top:8px;"></div>
-                </details>
-              </div>
-
-              <!-- Method 2: Built-in MQTT Client (WQTT.RU — Zero Tunnels!) -->
-              <div class="card">
-                <div class="card-head compact">
-                  <div>
-                    <h3>2. Встроенный MQTT (WQTT.RU) <span class="tip-q" data-tip="Самый простой способ для РФ без туннелей и консоли Яндекса: зарегистрируйтесь на wqtt.ru, впишите сюда хост/порт/логин/пароль — и выберите WQTT.RU в приложении «Дом с Алисой»!">?</span></h3>
-                    <p class="sub">Без туннелей и проброса портов · Работает сразу</p>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="alice-mqtt-enabled" /><span></span></label>
-                </div>
-
-                <div class="grid-2" style="gap:8px;margin-top:8px;">
-                  <div class="field">
-                    <label>Сервер (Host)</label>
-                    <input type="text" id="mqtt-host" placeholder="m1.wqtt.ru" />
-                  </div>
-                  <div class="field">
-                    <label>Порт</label>
-                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" />
-                  </div>
-                </div>
-                <div class="grid-2" style="gap:8px;margin-top:8px;">
-                  <div class="field">
-                    <label>Логин</label>
-                    <input type="text" id="mqtt-user" placeholder="u_xxxxx" />
-                  </div>
-                  <div class="field">
-                    <label>Пароль</label>
-                    <input type="password" id="mqtt-pass" placeholder="••••••••" />
-                  </div>
-                </div>
-                <div class="grid-2" style="gap:8px;margin-top:8px;">
-                  <div class="field">
-                    <label>Префикс топиков</label>
-                    <input type="text" id="mqtt-prefix" value="leeeed" placeholder="leeeed" />
-                  </div>
-                  <div class="field" style="justify-content:flex-end;">
-                    <label class="check-row" style="padding:8px 2px;"><input type="checkbox" id="mqtt-tls" /> Использовать TLS/SSL</label>
-                  </div>
-                </div>
-
-                <div class="row-gap" style="margin-top:10px;">
-                  <button class="btn-primary btn-sm" id="btn-mqtt-save">Сохранить и подключить</button>
-                </div>
-                <div class="error-banner hidden" id="mqtt-error-banner"></div>
-
-                <div class="divider"></div>
-                <div class="micro-label" style="margin-bottom:6px;">Топики для настройки ленты в WQTT.RU:</div>
-                <div class="alice-copy-list" id="alice-mqtt-topics"></div>
-              </div>
-            </div>
-
-            <!-- Live Alice Command Log -->
-            <div class="card" style="margin-top:14px;">
-              <div class="card-head compact">
-                <h3>Журнал команд Алисы</h3>
-                <span class="sub">Последние голосовые, MQTT и Webhook события</span>
-              </div>
-              <div class="ble-log-box" id="alice-log-list">
-                <div class="ble-log-empty">Пока не было команд от Алисы — нажмите кнопку теста выше!</div>
-              </div>
             </div>
           </div>
         </section>
@@ -1169,6 +1108,7 @@
             <button class="subtab-btn active" data-sub="conn">Подключение</button>
             <button class="subtab-btn" data-sub="cal">Калибровка цвета</button>
             <button class="subtab-btn" data-sub="sys">ПК, Wi-Fi и клавиши</button>
+            <button class="subtab-btn pc-feature" data-sub="auto-alice">Интеграции</button>
           </div>
 
           <!-- Sub-tab 1: Connection -->
@@ -1383,10 +1323,6 @@
                     <label class="switch"><input type="checkbox" id="set-tray" checked /><span></span></label>
                   </div>
                   <div class="toggle-row pc-native-only">
-                    <span>Выключать ленту при блокировке ПК</span>
-                    <label class="switch"><input type="checkbox" id="set-autolock" /><span></span></label>
-                  </div>
-                  <div class="toggle-row pc-native-only">
                     <span>Wi-Fi пульт для телефона</span>
                     <label class="switch"><input type="checkbox" id="set-wifi-remote" checked /><span></span></label>
                   </div>
@@ -1433,6 +1369,15 @@
                   </div>
                 </div>
 
+                <div class="card pc-native-only">
+                  <div class="card-head compact">
+                    <div>
+                      <h3>Плавающий мини-пульт (HUD)</h3>
+                      <p class="sub">Поверх всех окон и игр по сочетанию <kbd>Ctrl+Alt+Space</kbd></p>
+                    </div>
+                    <button class="btn-primary btn-sm" id="btn-toggle-overlay">Открыть пульт</button>
+                  </div>
+                </div>
                 <!-- Pinned Global Hotkeys -->
                 <div class="card">
                   <h3>Горячие клавиши Windows</h3>
@@ -1443,6 +1388,140 @@
                   </div>
                   <div class="hotkey-slots" id="hotkey-slots"></div>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 4: Yandex Alice Smart Home & MQTT WQTT Hub -->
+          <div class="subtab-pane pc-feature" id="sub-auto-alice">
+            <!-- Alice Hero & Quick Command Tester -->
+            <div class="card alice-hero-card">
+              <div class="card-head compact">
+                <div>
+                  <div class="row-gap">
+                    <h2>Яндекс Алиса × leeeed</h2>
+                    <span class="micro-badge ok">Умный дом API</span>
+                    <span class="micro-badge" id="alice-mqtt-badge">MQTT откл.</span>
+                  </div>
+                  <p class="sub">Bluetooth к Яндекс Лайт не нужен — команды идут по Wi-Fi через облако Яндекса прямо в leeeed на ПК.</p>
+                </div>
+              </div>
+              <div class="alice-demo-row">
+                <span class="micro-label" style="margin-right:4px;">Тест команд:</span>
+                <button class="chip" data-alice-test="color" data-alice-val="ff0838">🔴 Красный</button>
+                <button class="chip" data-alice-test="scene" data-alice-val="rouge_room">🍷 Красная комната</button>
+                <button class="chip" data-alice-test="ambilight" data-alice-val="">🎬 Режим кино</button>
+                <button class="chip" data-alice-test="audio" data-alice-val="">🎵 Цветомузыка</button>
+                <button class="chip" data-alice-test="brightness" data-alice-val="30">💡 Яркость 30%</button>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:14px;">
+              <!-- Method 1: Free Private Yandex Smart Home Skill + Webhooks -->
+              <div class="card">
+                <div class="card-head compact">
+                  <div>
+                    <h3>1. Приватный навык Яндекс + Вебхуки <span class="tip-q" data-tip="Полностью бесплатный способ: создаёте личный навык «Умный дом» в dialogs.yandex.ru (модерация не нужна), пробрасываете порт 18477 через бесплатный HTTPS-туннель (CloudPub / Tuna / Cloudflare) — и лента появляется в «Доме с Алисой»!">?</span></h3>
+                    <p class="sub">Бесплатно · Полный RGB, яркость, сцены и режимы</p>
+                  </div>
+                  <span class="micro-badge ok">Бесплатно</span>
+                </div>
+
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Имя для Алисы</label>
+                    <input type="text" id="alice-dev-name" value="Подсветка" placeholder="Подсветка" />
+                  </div>
+                  <div class="field">
+                    <label>Комната</label>
+                    <input type="text" id="alice-room-name" value="Комната" placeholder="Комната" />
+                  </div>
+                </div>
+
+                <div class="field" style="margin-top:8px;">
+                  <label>Внешний HTTPS-адрес туннеля <span class="tip-q" data-tip="Вставьте ваш HTTPS-адрес из бесплатного туннеля до порта 18477 (например https://xxx.tuna.am или CloudPub / Cloudflare) — адреса ниже подставятся автоматически">?</span></label>
+                  <input type="text" id="alice-public-url" placeholder="https://my-leeeed.tuna.am (туннель → порт 18477)" />
+                </div>
+
+                <div class="toggle-row" style="margin-top:8px;">
+                  <span>Виртуальные кнопки (Кино, Музыка, Красная комната, Погода)</span>
+                  <label class="switch"><input type="checkbox" id="alice-switches" checked /><span></span></label>
+                </div>
+
+                <div class="row-gap" style="margin-top:10px;">
+                  <button class="btn-primary btn-sm" id="btn-alice-save">Сохранить</button>
+                  <button class="btn-ghost btn-sm" id="btn-alice-regen-token">↻ Новый токен</button>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="alice-copy-list" id="alice-yandex-urls"></div>
+
+                <details class="alice-details">
+                  <summary>Простые вебхуки (для «Домовёнка Кузи» / ярлыков)</summary>
+                  <div class="alice-copy-list" id="alice-webhook-urls" style="margin-top:8px;"></div>
+                </details>
+              </div>
+
+              <!-- Method 2: Built-in MQTT Client (WQTT.RU — Zero Tunnels!) -->
+              <div class="card">
+                <div class="card-head compact">
+                  <div>
+                    <h3>2. Встроенный MQTT (WQTT.RU) <span class="tip-q" data-tip="Самый простой способ для РФ без туннелей и консоли Яндекса: зарегистрируйтесь на wqtt.ru, впишите сюда хост/порт/логин/пароль — и выберите WQTT.RU в приложении «Дом с Алисой»!">?</span></h3>
+                    <p class="sub">Без туннелей и проброса портов · Работает сразу</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="alice-mqtt-enabled" /><span></span></label>
+                </div>
+
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Сервер (Host)</label>
+                    <input type="text" id="mqtt-host" placeholder="m1.wqtt.ru" />
+                  </div>
+                  <div class="field">
+                    <label>Порт</label>
+                    <input type="number" id="mqtt-port" value="1883" min="1" max="65535" />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Логин</label>
+                    <input type="text" id="mqtt-user" placeholder="u_xxxxx" />
+                  </div>
+                  <div class="field">
+                    <label>Пароль</label>
+                    <input type="password" id="mqtt-pass" placeholder="••••••••" />
+                  </div>
+                </div>
+                <div class="grid-2" style="gap:8px;margin-top:8px;">
+                  <div class="field">
+                    <label>Префикс топиков</label>
+                    <input type="text" id="mqtt-prefix" value="leeeed" placeholder="leeeed" />
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <label class="check-row" style="padding:8px 2px;"><input type="checkbox" id="mqtt-tls" /> Использовать TLS/SSL</label>
+                  </div>
+                </div>
+
+                <div class="row-gap" style="margin-top:10px;">
+                  <button class="btn-primary btn-sm" id="btn-mqtt-save">Сохранить и подключить</button>
+                </div>
+                <div class="error-banner hidden" id="mqtt-error-banner"></div>
+
+                <div class="divider"></div>
+                <div class="micro-label" style="margin-bottom:6px;">Топики для настройки ленты в WQTT.RU:</div>
+                <div class="alice-copy-list" id="alice-mqtt-topics"></div>
+              </div>
+            </div>
+
+            <!-- Live Alice Command Log -->
+            <div class="card" style="margin-top:14px;">
+              <div class="card-head compact">
+                <h3>Журнал команд Алисы</h3>
+                <span class="sub">Последние голосовые, MQTT и Webhook события</span>
+              </div>
+              <div class="ble-log-box" id="alice-log-list">
+                <div class="ble-log-empty">Пока не было команд от Алисы — нажмите кнопку теста выше!</div>
               </div>
             </div>
           </div>

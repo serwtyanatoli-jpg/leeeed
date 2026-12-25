@@ -70,13 +70,21 @@ class AndroidLuminaController(private val ctx: Context) {
     )
     private var scenesArray: JSONArray = JSONArray()
 
+    private val studio = MusicStudio()
+    private val studioLinks = java.util.concurrent.ConcurrentHashMap<String, BleGattManager>()
+    private val studioLinkPower = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    @Volatile var studioScreenActive = false
+        private set
     val effects = EffectsEngine { rF, gF, bF -> emitSoftwareRgbf(rF, gF, bF) }
-    val audio = AudioMicEngine { r, g, b -> emitSoftwareRgb(r, g, b) }
+    val audio = AudioMicEngine(::onMusicFrame)
 
     init {
         loadPrefs()
         prefs.getString("audio_config", null)?.let { raw ->
             runCatching { audio.configure(JSONObject(raw)) }
+        }
+        prefs.getString("music_studio", null)?.let { raw ->
+            runCatching { studio.configure(JSONObject(raw)) }
         }
         startAutomationThread()
     }
@@ -186,6 +194,8 @@ class AndroidLuminaController(private val ctx: Context) {
     private fun prepSoftwareMode() {
         effects.stop()
         audio.stop()
+        studio.reset()
+        if (studioScreenActive) StudioScreenService.stop(ctx)
         alarmActiveStartMs = 0L
         alarmPreviewSec = null
         if (hwBrightnessDirty) {
@@ -196,9 +206,99 @@ class AndroidLuminaController(private val ctx: Context) {
 
     private fun emitSoftwareRgbf(rF: Double, gF: Double, bF: Double) {
         if (!power) return
-        currentRgb = ColorMath.rgbfToRgb(Triple(rF, gF, bF))
-        val (or, og, ob) = calibration.applyFloat(rF, gF, bF, brightness.toDouble())
+        val now = android.os.SystemClock.elapsedRealtime()
+        val source = Triple(rF * 255, gF * 255, bF * 255)
+        val (r, g, b) = if (mode == "solid") source else studio.limit(source, now)
+        currentRgb = ColorMath.rgbfToRgb(Triple(r / 255, g / 255, b / 255))
+        val (or, og, ob) = calibration.applyFloat(r / 255, g / 255, b / 255, brightness.toDouble())
         ble.sendColorFast(or, og, ob)
+        for (strip in studio.strips) {
+            val link = studioLinks[strip.address] ?: continue
+            if (!link.connected) continue
+            if (studioLinkPower.put(strip.address, true) != true) {
+                link.sendCommand(BleProtocol.cmdPower(true, link.introDevice, link.protocolName))
+            }
+            val color = studio.routedColor(strip, source, now, mode) ?: continue
+            val (rr, gg, bb) = calibration.applyFloat(color.first / 255, color.second / 255,
+                color.third / 255, brightness.toDouble())
+            link.sendColorFast(rr, gg, bb)
+        }
+    }
+
+    private fun onMusicFrame(rgb: Triple<Int, Int, Int>, levels: DoubleArray, solo: Boolean) {
+        if (!power || mode != "audio") return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val color = studio.render(Triple(rgb.first.toDouble(), rgb.second.toDouble(), rgb.third.toDouble()),
+            levels, now, solo)
+        emitSoftwareRgbf(color.first / 255, color.second / 255, color.third / 255)
+        studio.sample(currentRgb, levels, now)
+    }
+
+    fun configureMusicStudio(config: JSONObject): JSONObject {
+        val saved = studio.configure(config)
+        val addresses = studio.strips.map { it.address }.toSet()
+        for (address in studioLinks.keys) {
+            if (address !in addresses) {
+                studioLinkPower.remove(address)
+                studioLinks.remove(address)?.disconnect()
+            }
+        }
+        prefs.edit().putString("music_studio", saved.toString()).apply()
+        if (studioScreenActive && !studio.usesScreen()) StudioScreenService.stop(ctx)
+        return saved
+    }
+
+    fun canCaptureStudioScreen() = power && mode == "audio" && audio.running && studio.usesScreen()
+
+    fun setStudioScreenActive(active: Boolean) {
+        studioScreenActive = active
+        if (!active) studio.setScreenColor(null)
+    }
+
+    fun setStudioScreenColor(rgb: Triple<Double, Double, Double>) {
+        if (canCaptureStudioScreen()) studio.setScreenColor(rgb)
+    }
+
+    fun connectStudioStrip(address: String): JSONObject {
+        val strip = studio.strips.find { it.address == address.uppercase() }
+        if (strip == null || strip.address == ble.deviceAddress) {
+            return JSONObject().put("error", "Выберите дополнительную ленту")
+        }
+        LedForegroundService.ensureRunning(ctx, withMic = false)
+        val link = studioLinks.computeIfAbsent(strip.address) { BleGattManager(ctx).apply { targetFps = 30 } }
+        if (!link.connected && !link.connecting) {
+            link.connect(strip.address, strip.name) {
+                if (studioLinks[strip.address] === link) {
+                    link.sendCommand(BleProtocol.cmdPower(power, link.introDevice, link.protocolName))
+                    studioLinkPower[strip.address] = power
+                    link.sendCommand(BleProtocol.cmdBrightness(100, link.protocolName))
+                    val (r, g, b) = currentRgb
+                    val (rr, gg, bb) = calibration.applyFloat(r / 255.0, g / 255.0, b / 255.0, brightness.toDouble())
+                    if (power) link.sendColorFast(rr, gg, bb, force = true)
+                }
+            }
+        }
+        return link.getStatusJson()
+    }
+
+    fun getStudioLinks(): JSONObject = JSONObject().apply {
+        for ((address, link) in studioLinks) put(address, link.getStatusJson())
+    }
+
+    fun musicCapture(action: String): JSONObject {
+        if (action == "start" && (!power || !audio.running)) {
+            return JSONObject().put("error", "Включите цветомузыку для записи")
+        }
+        return studio.capture(action)
+    }
+
+    private fun powerStudioLinks(on: Boolean) {
+        for ((address, link) in studioLinks) {
+            if (link.connected) {
+                link.sendCommand(BleProtocol.cmdPower(on, link.introDevice, link.protocolName))
+                studioLinkPower[address] = on
+            }
+        }
     }
 
     private fun emitSoftwareRgb(r: Int, g: Int, b: Int) {
@@ -269,6 +369,8 @@ class AndroidLuminaController(private val ctx: Context) {
     }
 
     fun connectDevice(address: String, name: String): JSONObject {
+        studioLinkPower.remove(address.uppercase())
+        studioLinks.remove(address.uppercase())?.disconnect()
         LedForegroundService.ensureRunning(ctx, withMic = false)
         ble.connect(address, name) {
             lastDeviceAddress = ble.deviceAddress ?: address
@@ -322,7 +424,9 @@ class AndroidLuminaController(private val ctx: Context) {
 
     fun setPower(on: Boolean): JSONObject {
         power = on
+        powerStudioLinks(on)
         if (!power) {
+            if (studioScreenActive) StudioScreenService.stop(ctx)
             effects.stop()
             audio.stop()
             alarmActiveStartMs = 0L
@@ -581,9 +685,11 @@ class AndroidLuminaController(private val ctx: Context) {
     fun startAudio(): JSONObject {
         LedForegroundService.ensureRunning(ctx, withMic = true)
         prepSoftwareMode()
+        studio.reset(clearHistory = true)
         power = true
         mode = "audio"
         activeSceneId = null
+        powerStudioLinks(true)
         audio.start()
         return getLiveTickJson()
     }
@@ -718,6 +824,7 @@ class AndroidLuminaController(private val ctx: Context) {
     }
 
     fun getLiveTickJson(): JSONObject = JSONObject().apply {
+        put("studio_screen_active", studioScreenActive)
         put("power", power)
         put("mode", mode)
         put("brightness", brightness)
@@ -753,6 +860,7 @@ class AndroidLuminaController(private val ctx: Context) {
             put("hw_speed", hwSpeed)
             put("ble", ble.getStatusJson())
             put("audio", audio.getConfigJson())
+            put("music_studio", studio.config())
             put("automation", getAutomationJson())
             put("circadian_curve", ColorMath.getCircadianCurveJson())
             put("calibration", getCalibrationJson())
@@ -772,6 +880,10 @@ class AndroidLuminaController(private val ctx: Context) {
     }
 
     fun shutdownAll() {
+        StudioScreenService.stop(ctx)
+        for (link in studioLinks.values) link.disconnect()
+        studioLinks.clear()
+        studioLinkPower.clear()
         effects.stop()
         audio.stop()
         ble.disconnect()
