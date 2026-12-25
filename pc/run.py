@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import ctypes
-import json
+import faulthandler
 import logging
 import logging.handlers
 import os
 import sys
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
 import webview
@@ -21,6 +20,14 @@ from lumina.hotkeys import DesktopIntegration
 from lumina.icon_art import generate_app_ico
 from lumina.storage import get_config_dir, get_log_path
 from lumina.wifi_server import ALLOWED_METHODS
+
+
+log = logging.getLogger("leeeed")
+_MUTEX_NAME = "Local\\leeeed_SingleInstance_v4"
+_SHUTDOWN_EVENT_NAME = "Local\\leeeed_ShuttingDown_v4"
+_SHUTDOWN_TIMEOUT = 10.0
+_INSTANCE_MUTEX_HANDLE = None
+_SHUTDOWN_EVENT_HANDLE = None
 
 
 class _JsBridge:
@@ -76,49 +83,79 @@ def _setup_logging() -> None:
     logging.getLogger("leeeed").info("=== leeeed v%s starting (log: %s) ===", __version__, log_path)
 
 
-_INSTANCE_MUTEX_HANDLE = None
-
-
-def _acquire_single_instance_or_activate() -> bool:
-    """Prevents duplicate leeeed.exe instances fighting over BLE; wakes existing tray window instead."""
-    global _INSTANCE_MUTEX_HANDLE
-    if sys.platform != "win32":
-        return True
-    try:
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
-        kernel32.CreateMutexW.restype = ctypes.c_void_p
-        handle = kernel32.CreateMutexW(None, False, "Local\\leeeed_SingleInstance_v4")
-        err = ctypes.get_last_error()
-        _INSTANCE_MUTEX_HANDLE = handle
-        if err == 183:  # ERROR_ALREADY_EXISTS
-            port = 18477
-            try:
-                cfg_path = get_config_dir() / "config.json"
-                if cfg_path.exists():
-                    port = int(json.loads(cfg_path.read_text(encoding="utf-8")).get("wifi_remote_port", 18477))
-            except Exception:
-                pass
-            try:
-                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/show", data=b"", method="POST")
-                with urllib.request.urlopen(req, timeout=1.2):
-                    pass
-            except Exception:
-                try:
-                    user32 = ctypes.windll.user32
-                    hwnd = int(user32.FindWindowW(None, "leeeed") or 0)
-                    if hwnd:
-                        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-                        user32.SetForegroundWindow(hwnd)
-                except Exception:
-                    pass
-            return False
-    except Exception:
-        pass
+def _activate_existing_window() -> bool:
+    user32 = ctypes.windll.user32
+    hwnd_type = ctypes.c_void_p
+    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.FindWindowW.restype = hwnd_type
+    hwnd = user32.FindWindowW(None, "leeeed")
+    if not hwnd:
+        return False
+    user32.SendMessageTimeoutW.argtypes = [
+        hwnd_type, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t,
+        ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p,
+    ]
+    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    # Probe WM_NULL with SMTO_ABORTIFHUNG before asking Windows to show the form.
+    if not user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 0x0002, 250, None):
+        return False
+    user32.IsIconic.argtypes = [hwnd_type]
+    user32.ShowWindowAsync.argtypes = [hwnd_type, ctypes.c_int]
+    if not user32.ShowWindowAsync(hwnd, 9 if user32.IsIconic(hwnd) else 5):  # SW_RESTORE / SW_SHOW
+        return False
+    user32.SetForegroundWindow.argtypes = [hwnd_type]
+    user32.SetForegroundWindow(hwnd)
     return True
 
 
-_setup_logging()
+def _acquire_single_instance_or_activate() -> bool:
+    """Keep BLE exclusive and allow an immediate relaunch while the old process exits."""
+    global _INSTANCE_MUTEX_HANDLE, _SHUTDOWN_EVENT_HANDLE
+    if sys.platform != "win32":
+        return True
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CreateEventW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p]
+    kernel32.CreateEventW.restype = ctypes.c_void_p
+    kernel32.OpenEventW.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.c_wchar_p]
+    kernel32.OpenEventW.restype = ctypes.c_void_p
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint
+    kernel32.ResetEvent.argtypes = [ctypes.c_void_p]
+
+    deadline = time.monotonic() + _SHUTDOWN_TIMEOUT + 1.0
+    while True:
+        ctypes.set_last_error(0)
+        handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+        err = ctypes.get_last_error()
+        if not handle:
+            log.error("Не удалось создать мьютекс leeeed: Win32 %d", err)
+            return False
+        if err != 183:  # ERROR_ALREADY_EXISTS
+            _INSTANCE_MUTEX_HANDLE = handle
+            _SHUTDOWN_EVENT_HANDLE = kernel32.CreateEventW(None, True, False, _SHUTDOWN_EVENT_NAME)
+            if _SHUTDOWN_EVENT_HANDLE:
+                kernel32.ResetEvent(_SHUTDOWN_EVENT_HANDLE)
+            return True
+
+        # A duplicate launch must drop its handle so it cannot keep the mutex alive.
+        kernel32.CloseHandle(handle)
+        event = kernel32.OpenEventW(0x00100000, False, _SHUTDOWN_EVENT_NAME)  # SYNCHRONIZE
+        shutting_down = False
+        if event:
+            try:
+                shutting_down = kernel32.WaitForSingleObject(event, 0) == 0  # WAIT_OBJECT_0
+            finally:
+                kernel32.CloseHandle(event)
+        if not shutting_down and _activate_existing_window():
+            log.info("Открыто окно запущенного экземпляра leeeed")
+            return False
+        if time.monotonic() >= deadline:
+            log.warning("Процесс leeeed уже запущен, но его окно недоступно")
+            return False
+        time.sleep(0.25)
 
 
 _KEEP_ICONS: list = []
@@ -233,6 +270,30 @@ def _apply_winforms_icon(window, ico_path: Path) -> None:
         pass
 
 
+def _post_window_action(window, action) -> bool:
+    """Keep the tray and keyboard hooks independent of the window's message loop."""
+    def invoke() -> None:
+        try:
+            action()
+        except Exception:
+            log.exception("Ошибка команды окна")
+
+    try:
+        if sys.platform == "win32":
+            form = window.native
+            if form is None or form.IsDisposed or not form.IsHandleCreated:
+                return False
+            from System.Windows.Forms import MethodInvoker  # type: ignore
+
+            form.BeginInvoke(MethodInvoker(invoke))
+        else:
+            invoke()
+        return True
+    except Exception:
+        log.debug("Не удалось передать команду окну", exc_info=True)
+        return False
+
+
 def _apply_window_chrome(window, window_title: str, ico_path: Path, caption_bgr: int = 0x00100C09) -> None:
     """Applies Windows 11 Dark Title Bar + crisp Taskbar/Titlebar/Alt+Tab icon to the pywebview HWND."""
     try:
@@ -288,28 +349,42 @@ def _apply_win11_round_corners(window_title: str) -> None:
 
 
 def main() -> None:
+    _setup_logging()
     if not _acquire_single_instance_or_activate():
-        logging.getLogger("leeeed").info("Другой экземпляр leeeed уже запущен — активирую существующее окно и выхожу.")
         return
     _set_windows_app_id("leeeed.SmartLED.App")
     ico_path = _resolve_icon_path()
     controller = LuminaController()
-    window_holder = {"window": None, "overlay": None, "overlay_visible": False, "quitting": False}
+    window_holder = {"window": None, "overlay": None, "overlay_visible": False}
+    quit_lock = threading.Lock()
+    quit_requested = threading.Event()
+    can_close_windows = threading.Event()
+    shutdown_complete = threading.Event()
+    try:
+        shutdown_log = (get_config_dir() / "leeeed-shutdown.log").open("ab")
+    except OSError:
+        shutdown_log = None
 
-    def show_window() -> None:
+    def show_window() -> bool:
         w = window_holder["window"]
-        if w is not None:
-            try:
+        if w is None or quit_requested.is_set():
+            return False
+
+        def show() -> None:
+            if not quit_requested.is_set():
                 w.show()
                 w.restore()
-            except Exception:
-                pass
+
+        return _post_window_action(w, show)
 
     def toggle_overlay() -> None:
         ov = window_holder["overlay"]
-        if ov is None:
+        if ov is None or quit_requested.is_set():
             return
-        try:
+
+        def toggle() -> None:
+            if quit_requested.is_set():
+                return
             if window_holder["overlay_visible"]:
                 ov.hide()
                 window_holder["overlay_visible"] = False
@@ -317,24 +392,47 @@ def main() -> None:
                 ov.show()
                 window_holder["overlay_visible"] = True
                 threading.Thread(target=_apply_win11_round_corners, args=("leeeed · Быстрый пульт",), daemon=True).start()
-        except Exception as exc:
-            logging.getLogger("leeeed").warning("Overlay toggle failed: %s", exc)
 
-    def quit_app() -> None:
-        if window_holder["quitting"]:
-            return
-        window_holder["quitting"] = True
-        logging.getLogger("pywebview").setLevel(logging.CRITICAL)
-        desktop.shutdown()
-        controller.shutdown()
-        for key in ("overlay", "window"):
-            w = window_holder[key]
-            if w is not None:
+        _post_window_action(ov, toggle)
+
+    def finish_shutdown(reason: str) -> None:
+        log.info("Завершение leeeed (%s)", reason)
+        try:
+            for name, cleanup in (("controller", controller.shutdown), ("tray", desktop.shutdown)):
                 try:
-                    w.destroy()
+                    cleanup()
                 except Exception:
-                    pass
-        os._exit(0)
+                    log.exception("Ошибка при завершении %s", name)
+        finally:
+            can_close_windows.set()
+            # WinForms exits only after the last form closes, including the hidden HUD.
+            for key in ("overlay", "window"):
+                w = window_holder[key]
+                if w is not None:
+                    try:
+                        w.destroy()
+                    except Exception:
+                        log.exception("Ошибка при закрытии окна %s", key)
+            log.info("Завершение leeeed выполнено")
+            shutdown_complete.set()
+
+    def quit_app(reason: str = "выход из трея") -> None:
+        with quit_lock:
+            if quit_requested.is_set():
+                return
+            quit_requested.set()
+            if _SHUTDOWN_EVENT_HANDLE:
+                set_event = ctypes.windll.kernel32.SetEvent
+                set_event.argtypes = [ctypes.c_void_p]
+                set_event(_SHUTDOWN_EVENT_HANDLE)
+            # Bound even native cleanup that gets stuck. Dump the thread stacks before exiting.
+            if shutdown_log is not None:
+                faulthandler.dump_traceback_later(_SHUTDOWN_TIMEOUT, file=shutdown_log, exit=True)
+            else:
+                deadline = threading.Timer(_SHUTDOWN_TIMEOUT, os._exit, args=(1,))
+                deadline.daemon = True
+                deadline.start()
+            threading.Thread(target=finish_shutdown, args=(reason,), name="LeeeedShutdown", daemon=True).start()
 
     desktop = DesktopIntegration(
         on_show=show_window,
@@ -355,7 +453,7 @@ def main() -> None:
 
     bridge = _JsBridge(controller)
     if sys.platform == "win32":
-        updates = WindowsUpdates(controller.storage, quit_app)
+        updates = WindowsUpdates(controller.storage, lambda: quit_app("обновление"))
         bridge.check_for_updates = updates.check_for_updates
         bridge.install_update = updates.install_update
         bridge.update_progress = updates.update_progress
@@ -410,25 +508,35 @@ def main() -> None:
 
     window.events.shown += apply_chrome_once
     # Also kick off early so the taskbar icon appears immediately as soon as WinForms creates HWND
-    threading.Timer(0.15, apply_chrome_once).start()
+    chrome_timer = threading.Timer(0.15, apply_chrome_once)
+    chrome_timer.daemon = True
+    chrome_timer.start()
 
     def on_closing() -> bool:
-        if window_holder["quitting"]:
+        if can_close_windows.is_set():
             return True
-        if controller.storage.data.get("minimize_to_tray", True):
+        if (not quit_requested.is_set() and desktop.tray_available
+                and controller.storage.data.get("minimize_to_tray", True)):
             try:
                 window.hide()
+                return False
             except Exception:
                 pass
-            return False
-        window_holder["quitting"] = True
-        logging.getLogger("pywebview").setLevel(logging.CRITICAL)
-        desktop.shutdown()
-        controller.shutdown()
-        return True
+        quit_app("закрытие окна")
+        return False
 
     window.events.closing += on_closing
-    webview.start(debug=False)
+    exit_code = 0
+    try:
+        webview.start(debug=False)
+    except Exception:
+        log.exception("Ошибка WebView")
+        exit_code = 1
+    finally:
+        quit_app("выход WebView")
+        shutdown_complete.wait()
+        # A stranded WebView bridge thread must not keep the mutex and process alive.
+        os._exit(exit_code)
 
 
 if __name__ == "__main__":

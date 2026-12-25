@@ -84,6 +84,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ method, args }),
+      signal: method === "get_live_tick" ? AbortSignal.timeout?.(5000) : undefined,
     });
     const data = await res.json();
     if (data && data.ok) return data.result;
@@ -3225,21 +3226,21 @@
       }
       if (!st) return; // Bridge not injected yet — allow pywebviewready / retry timer to run cleanly!
 
-      initLoaded = true;
       if (st.version) {
         document.querySelector(".splash-ver").textContent = "v" + st.version;
         $("installed-version").textContent = "v" + st.version;
       }
       setBootStatus("Синхронизация контроллера...", 82);
       await loadFullStateIntoUi(st);
-      applyLiveTick(await Bridge.call("get_live_tick"));
+      initLoaded = true;
       setBootStatus("Студия готова", 100);
       dismissBootSplash(false);
-      initWindowsUpdates().catch(err => console.warn("Windows update service:", err));
 
       if (!pollStarted) {
         pollStarted = true;
         let pollTimer = null;
+        let pollInFlight = false;
+        let receivedFirstTick = false;
         const nextPollDelay = () => {
           const dynamic = liveMode === "audio" || liveMode === "scene" || liveMode === "ambilight" || liveMode === "weather" || liveMode === "reactive";
           if (liveMode === "audio" && pageMusicEl?.classList.contains("active")) {
@@ -3254,20 +3255,30 @@
         const runPollStep = async () => {
           pollTimer = null;
           if (document.hidden) return;
+          pollInFlight = true;
           try {
             const tick = await Bridge.call("get_live_tick");
-            if (tick) applyLiveTick(tick);
-          } catch {}
-          if (!document.hidden) {
-            pollTimer = setTimeout(runPollStep, nextPollDelay());
+            if (tick) {
+              applyLiveTick(tick);
+              if (!receivedFirstTick) {
+                receivedFirstTick = true;
+                initWindowsUpdates().catch(err => console.warn("Windows update service:", err));
+              }
+            }
+          } catch {
+            // A transient bridge failure is retried on the next poll.
+          } finally {
+            pollInFlight = false;
+            schedulePoll(nextPollDelay());
           }
         };
-        pollTimer = setTimeout(runPollStep, nextPollDelay());
-        document.addEventListener("visibilitychange", () => {
-          if (!document.hidden && !pollTimer) {
-            pollTimer = setTimeout(runPollStep, 40);
+        const schedulePoll = (delay) => {
+          if (!document.hidden && pollTimer === null && !pollInFlight) {
+            pollTimer = setTimeout(runPollStep, delay);
           }
-        });
+        };
+        schedulePoll(0);
+        document.addEventListener("visibilitychange", () => schedulePoll(40));
       }
     } catch (err) {
       console.warn("initApp retry:", err);

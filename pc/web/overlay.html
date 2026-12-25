@@ -114,6 +114,7 @@
 
   let scenes = [];
   let favIds = [];
+  let activePill;
 
   function sceneDot(sc) {
     if (sc.steps && sc.steps.length) return sc.steps[0].color;
@@ -147,7 +148,11 @@
     }
     $("hud-ambi").classList.toggle("active", Boolean(t.ambilight_running));
     $("hud-audio").classList.toggle("active", Boolean(t.audio_running));
-    renderPills(t.mode === "scene" ? t.active_scene_id : null);
+    const activeId = t.mode === "scene" ? t.active_scene_id : null;
+    if (activeId !== activePill) {
+      activePill = activeId;
+      renderPills(activeId);
+    }
   }
 
   $("hud-pwr").onclick = () => api("toggle_power");
@@ -160,16 +165,37 @@
   $("hud-close").onclick = () => api("toggle_overlay");
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") api("toggle_overlay"); });
 
-  async function boot() {
-    const st = await api("get_full_state");
-    if (!st) { setTimeout(boot, 300); return; }
-    scenes = st.scenes || [];
-    favIds = st.favorite_scene_ids || [];
-    await syncTick();
-    setInterval(syncTick, 250);
+  let loaded = false;
+  let timer = null;
+  let inFlight = false;
+  function scheduleTick(delay) {
+    if (!document.hidden && timer === null && !inFlight) {
+      timer = setTimeout(poll, delay);
+    }
   }
-  window.addEventListener("pywebviewready", boot);
-  setTimeout(boot, 400);
+  async function poll() {
+    timer = null;
+    if (document.hidden) return;
+    inFlight = true;
+    try {
+      if (!loaded) {
+        const st = await api("get_full_state");
+        if (!st) return;
+        scenes = st.scenes || [];
+        favIds = st.favorite_scene_ids || [];
+        loaded = true;
+      }
+      if (!document.hidden) await syncTick();
+    } catch {
+      // Bridge may still be starting or recovering after the window becomes visible.
+    } finally {
+      inFlight = false;
+      scheduleTick(250);
+    }
+  }
+  window.addEventListener("pywebviewready", () => scheduleTick(0));
+  document.addEventListener("visibilitychange", () => scheduleTick(0));
+  scheduleTick(400);
 })();
 </script>
 </body>

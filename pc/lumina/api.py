@@ -165,7 +165,7 @@ class LuminaController:
         self._pre_idle_brightness: Optional[int] = None
         self._pre_idle_power: Optional[bool] = None
         self._overlay_toggler: Optional[Callable[[], None]] = None
-        self._show_window_cb: Optional[Callable[[], None]] = None
+        self._show_window_cb: Optional[Callable[[], bool]] = None
 
         self.ble = BleManager(on_connected=self._on_ble_connected)
         self.ble.auto_reconnect = bool(self.storage.data.get("auto_reconnect", True))
@@ -244,7 +244,7 @@ class LuminaController:
         on_tray_color: Callable[[Tuple[int, int, int]], None],
         set_hotkeys: Callable[[bool], None],
         on_toggle_overlay: Optional[Callable[[], None]] = None,
-        on_show_window: Optional[Callable[[], None]] = None,
+        on_show_window: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._on_tray_color = on_tray_color
         self._hotkey_setter = set_hotkeys
@@ -255,8 +255,7 @@ class LuminaController:
     def request_show_window(self) -> bool:
         if self._show_window_cb:
             try:
-                self._show_window_cb()
-                return True
+                return self._show_window_cb()
             except Exception:
                 pass
         return False
@@ -1222,6 +1221,7 @@ class LuminaController:
         }
 
     def shutdown(self) -> None:
+        self.storage.flush()
         self._fader.cancel()
         self.effects.stop()
         self.ambilight.stop()
@@ -1235,4 +1235,3 @@ class LuminaController:
         self.wifi.stop()
         self.automation.shutdown()
         self.ble.shutdown()
-        self.storage.flush()

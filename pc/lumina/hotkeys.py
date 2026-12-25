@@ -63,8 +63,13 @@ class DesktopIntegration:
         self._tray: Optional["pystray.Icon"] = None
         self._tray_lock = threading.Lock()
         self._tray_ready = False
+        self._tray_thread: Optional[threading.Thread] = None
         self._hk_listener = None
         self._hotkeys_enabled = False
+
+    @property
+    def tray_available(self) -> bool:
+        return self._tray_ready
 
     def start_tray(self) -> None:
         if pystray is None or self._tray is not None:
@@ -83,13 +88,24 @@ class DesktopIntegration:
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Выход", lambda _i, _m: self._on_quit()),
             )
-            self._tray = pystray.Icon("leeeed", make_orb_icon((255, 30, 86)), "leeeed — Умная подсветка", menu)
+            tray = pystray.Icon("leeeed", make_orb_icon((255, 30, 86)), "leeeed — Умная подсветка", menu)
+            self._tray = tray
 
             def _setup(icon):
                 icon.visible = True
-                self._tray_ready = True
+                if self._tray is icon:
+                    self._tray_ready = True
+                else:
+                    icon.stop()
 
-            threading.Thread(target=self._tray.run, args=(_setup,), name="LuminaTray", daemon=True).start()
+            def _run():
+                try:
+                    tray.run(_setup)
+                finally:
+                    self._tray_ready = False
+
+            self._tray_thread = threading.Thread(target=_run, name="LuminaTray", daemon=True)
+            self._tray_thread.start()
         except Exception as exc:
             log.warning("Tray start failed: %s", exc)
 
@@ -145,9 +161,8 @@ class DesktopIntegration:
         self._stop_hotkeys()
         self._tray_ready = False
         with self._tray_lock:
-            if self._tray is not None:
-                try:
-                    self._tray.stop()
-                except Exception:
-                    pass
-                self._tray = None
+            tray, self._tray = self._tray, None
+        if tray is not None:
+            tray.stop()
+        if self._tray_thread is not None and self._tray_thread is not threading.current_thread():
+            self._tray_thread.join(timeout=0.75)
