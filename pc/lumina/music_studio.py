@@ -18,6 +18,7 @@ ROLES = {
     "drums": ("kick", "snare", "closed_hat", "open_hat", "ride", "crash"),
 }
 MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
+MAX_PRESETS = 24
 
 
 def bounded(value, default, low, high):
@@ -28,15 +29,28 @@ def bounded(value, default, low, high):
     return max(low, min(high, value)) if math.isfinite(value) else default
 
 
+def normalize_channels(channels):
+    channels = channels if isinstance(channels, dict) else {}
+    result = {}
+    for key, default in CHANNELS.items():
+        channel = channels.get(key) if isinstance(channels.get(key), dict) else {}
+        color = channel.get("color")
+        result[key] = {
+            "color": color if isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color) else default,
+            "gain": bounded(channel.get("gain"), 0.6 if key == "vocal" else 1, 0, 2),
+            "release_ms": int(bounded(channel.get("release_ms"), 90, 15, 1200)),
+        }
+    return result
+
+
 def studio_config(raw):
     raw = raw if isinstance(raw, dict) else {}
     night = raw.get("night") if isinstance(raw.get("night"), dict) else {}
-    channels = raw.get("channels") if isinstance(raw.get("channels"), dict) else {}
     strips = raw.get("strips") if isinstance(raw.get("strips"), list) else []
     result = {
         "mixer": raw.get("mixer") is True,
         "screen_mix": bounded(raw.get("screen_mix"), 0, 0, 1),
-        "channels": {},
+        "channels": normalize_channels(raw.get("channels")),
         "night": {
             "enabled": night.get("enabled") is True,
             "start": int(bounded(night.get("start"), 22 * 60, 0, 1439)),
@@ -46,14 +60,6 @@ def studio_config(raw):
         },
         "strips": [],
     }
-    for key, default in CHANNELS.items():
-        channel = channels.get(key) if isinstance(channels.get(key), dict) else {}
-        color = channel.get("color")
-        result["channels"][key] = {
-            "color": color if isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color) else default,
-            "gain": bounded(channel.get("gain"), 0.6 if key == "vocal" else 1, 0, 2),
-            "release_ms": int(bounded(channel.get("release_ms"), 90, 15, 1200)),
-        }
     seen = set()
     for strip in strips[:3]:
         if not isinstance(strip, dict):
@@ -74,16 +80,43 @@ def studio_config(raw):
 class MusicStudio:
     def __init__(self, config=None):
         self.lock = threading.RLock()
-        self.configure(config or {})
+        presets = config.get("presets") if isinstance(config, dict) else None
+        self.config = {"presets": {}}
+        if isinstance(presets, dict):
+            for name, channels in presets.items():
+                if 1 <= len(name.strip()) <= 40 and isinstance(channels, dict):
+                    self.config["presets"][name.strip()] = normalize_channels(channels)
+                    if len(self.config["presets"]) == MAX_PRESETS:
+                        break
+        self.configure(config)
         self.recording = None
         self.history = collections.deque(maxlen=540)
         self.reset(clear_history=True)
 
     def configure(self, config):
         with self.lock:
-            self.config = studio_config(config)
+            self.config = {**studio_config(config), "presets": self.config["presets"]}
             self.colors = {key: hex_to_rgb(value["color"]) for key, value in self.config["channels"].items()}
             return self.config
+
+    def edit_preset(self, name, channels):
+        name = name.strip() if isinstance(name, str) else ""
+        if not 1 <= len(name) <= 40:
+            return {"error": "Введите название до 40 символов"}
+        with self.lock:
+            presets = self.config["presets"].copy()
+            if channels is None:
+                presets.pop(name, None)
+            else:
+                if not isinstance(channels, dict):
+                    return {"error": "Некорректные настройки пресета"}
+                if name in presets:
+                    return {"error": "Пресет с таким названием уже есть"}
+                if len(presets) >= MAX_PRESETS:
+                    return {"error": "Можно сохранить до 24 пресетов"}
+                presets[name] = normalize_channels(channels)
+            self.config = {**self.config, "presets": presets}
+            return {"presets": presets}
 
     def reset(self, *, clear_history=False):
         with self.lock:

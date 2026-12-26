@@ -56,6 +56,7 @@ ALLOWED_METHODS = {
     "toggle_audio",
     "configure_audio",
     "configure_music_studio",
+    "edit_studio_preset",
     "connect_studio_strip",
     "get_studio_links",
     "music_capture",

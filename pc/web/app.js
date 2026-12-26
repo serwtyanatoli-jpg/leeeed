@@ -1578,7 +1578,30 @@
     sub: "Саб-бас", kick: "Бочка", snare: "Снейр", vocal: "Вокал и мелодия",
     closed_hat: "Закрытый хэт", open_hat: "Открытый хэт", ride: "Райд", crash: "Крэш",
   };
+  const starterMixes = {
+    "Глубокий бас": {
+      sub: ["#e81550", 1.15, 360], kick: ["#ff752e", 0.9, 125],
+      snare: ["#db4bff", 0.3, 110], vocal: ["#4c42d7", 0.3, 410],
+      closed_hat: ["#a46cff", 0.08, 65], open_hat: ["#ff9b59", 0.14, 150],
+      ride: ["#d39bff", 0.16, 200], crash: ["#ffbc78", 0.22, 240],
+    },
+    "Неоновые ударные": {
+      sub: ["#334aff", 0.45, 205], kick: ["#ff327b", 0.9, 100],
+      snare: ["#aa6aff", 1, 120], vocal: ["#5547da", 0.25, 300],
+      closed_hat: ["#00d7ff", 0.55, 60], open_hat: ["#25ffcf", 0.7, 135],
+      ride: ["#677eff", 0.65, 155], crash: ["#ffb478", 0.65, 235],
+    },
+    "Мягкий фон": {
+      sub: ["#5144c9", 0.4, 540], kick: ["#ac63d4", 0.2, 440],
+      snare: ["#d883c7", 0.12, 365], vocal: ["#5295dd", 0.85, 700],
+      closed_hat: ["#b2a1ff", 0.07, 270], open_hat: ["#92b9ff", 0.1, 390],
+      ride: ["#61d5e0", 0.16, 490], crash: ["#f5bbcf", 0.16, 520],
+    },
+  };
   let studioConfig = null;
+  let studioPresets = null;
+  let studioPresetBusy = false;
+  let studioSession = 0;
   let studioSaving = Promise.resolve();
   let studioRevision = 0;
   let studioTake = [];
@@ -1588,16 +1611,128 @@
 
   function writeStudio() {
     const config = JSON.parse(JSON.stringify(studioConfig));
+    delete config.presets;
     const revision = ++studioRevision;
-    studioSaving = studioSaving.catch(() => {}).then(async () => {
+    const target = useWifiRemote ? wifiRemoteUrl : null;
+    studioSaving = studioSaving.then(async () => {
       if (revision !== studioRevision) return false;
+      if (target !== (useWifiRemote ? wifiRemoteUrl : null)) return false;
       const saved = await Bridge.call("configure_music_studio", config);
-      if (!saved) { showToast("Не удалось сохранить настройки студии"); return false; }
+      if (!saved?.channels) throw new Error("Не удалось сохранить настройки студии");
       if (revision === studioRevision) studioConfig = saved;
       return true;
+    }).catch(() => {
+      if (revision === studioRevision) showToast("Не удалось сохранить настройки студии");
+      return false;
     });
     return studioSaving;
   }
+
+  function updateStudioPresetButtons() {
+    const value = $("studio-preset-select").value;
+    const custom = value.startsWith("custom:");
+    $("studio-preset-apply").disabled = !value || studioPresetBusy;
+    $("studio-preset-compare").disabled = !value || studioPresetBusy;
+    $("studio-preset-delete").classList.toggle("hidden", !custom);
+    $("studio-preset-delete").disabled = studioPresetBusy;
+    $("studio-preset-save").disabled = studioPresetBusy;
+  }
+
+  function renderStudioPresets(choice = "") {
+    $("studio-presets").classList.toggle("hidden", !studioPresets);
+    if (!studioPresets) return;
+    const select = $("studio-preset-select");
+    select.replaceChildren(new Option("Выберите пресет", ""));
+    const ready = document.createElement("optgroup");
+    ready.label = "Готовые";
+    for (const name of Object.keys(starterMixes)) ready.append(new Option(name, "starter:" + name));
+    select.append(ready);
+    const names = Object.keys(studioPresets).sort((a, b) => a.localeCompare(b, "ru"));
+    if (names.length) {
+      const custom = document.createElement("optgroup");
+      custom.label = "Мои пресеты";
+      for (const name of names) custom.append(new Option(name, "custom:" + name));
+      select.append(custom);
+    }
+    select.value = choice;
+    if (select.selectedIndex < 0) select.selectedIndex = 0;
+    updateStudioPresetButtons();
+  }
+
+  function selectedStudioPreset() {
+    const value = $("studio-preset-select").value;
+    const name = value.slice(value.indexOf(":") + 1);
+    if (value.startsWith("custom:")) return { name, channels: studioPresets[name] };
+    const channels = Object.fromEntries(Object.entries(starterMixes[name]).map(
+      ([id, [color, gain, release_ms]]) => [id, { color, gain, release_ms }]
+    ));
+    return { name, channels };
+  }
+
+  async function editStudioPreset(name, channels) {
+    if (studioPresetBusy) return false;
+    const session = studioSession;
+    studioPresetBusy = true;
+    updateStudioPresetButtons();
+    try {
+      const result = await Bridge.call("edit_studio_preset", { name, channels });
+      if (session !== studioSession) return false;
+      if (!result?.presets) {
+        showToast(result?.error || "Не удалось изменить список пресетов");
+        return false;
+      }
+      studioPresets = result.presets;
+      renderStudioPresets(channels ? "custom:" + name : "");
+      showToast(channels ? "Пресет сохранён" : "Пресет удалён");
+      return true;
+    } catch {
+      if (session === studioSession) showToast("Не удалось изменить список пресетов");
+      return false;
+    } finally {
+      if (session === studioSession) {
+        studioPresetBusy = false;
+        updateStudioPresetButtons();
+      }
+    }
+  }
+
+  $("studio-preset-select").onchange = updateStudioPresetButtons;
+  $("studio-preset-form").onsubmit = async event => {
+    event.preventDefault();
+    const input = $("studio-preset-name");
+    const name = input.value.trim();
+    if (!name) { input.focus(); showToast("Введите название пресета"); return; }
+    if (await editStudioPreset(name, studioConfig.channels) && input.value.trim() === name) input.value = "";
+  };
+  $("studio-preset-delete").onclick = () => {
+    const { name } = selectedStudioPreset();
+    editStudioPreset(name, null);
+  };
+  $("studio-preset-compare").onclick = () => {
+    const { name, channels } = selectedStudioPreset();
+    setStudioPresetA(channels, name);
+  };
+  $("studio-preset-apply").onclick = async () => {
+    const { name, channels } = selectedStudioPreset();
+    const previous = studioConfig.channels;
+    const mixer = studioConfig.mixer;
+    studioConfig.channels = JSON.parse(JSON.stringify(channels));
+    studioConfig.mixer = true;
+    $("studio-mixer").checked = true;
+    buildStudioChannels();
+    const save = writeStudio();
+    const revision = studioRevision;
+    const saved = await save;
+    if (revision !== studioRevision) return;
+    if (saved) {
+      showToast("Применён пресет «" + name + "»");
+    } else {
+      studioConfig.channels = previous;
+      studioConfig.mixer = mixer;
+      $("studio-mixer").checked = mixer;
+      buildStudioChannels();
+    }
+  };
 
   function studioTime(minutes) {
     return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -1624,8 +1759,9 @@
       gain.value = Math.round(channel.gain * 100);
       release.value = channel.release_ms;
       const apply = () => {
-        studioConfig.channels[id] = {
-          color: color.value, gain: gain.valueAsNumber / 100, release_ms: release.valueAsNumber,
+        studioConfig.channels = {
+          ...studioConfig.channels,
+          [id]: { color: color.value, gain: gain.valueAsNumber / 100, release_ms: release.valueAsNumber },
         };
         writeStudio();
       };
@@ -1689,6 +1825,11 @@
   }
 
   function loadMusicStudio(config) {
+    studioSession++;
+    studioRevision++;
+    studioPresetBusy = false;
+    studioPresets = config?.presets || null;
+    renderStudioPresets();
     $("music-studio").classList.toggle("hidden", !config);
     if (!config) return;
     studioConfig = config;
@@ -1799,11 +1940,13 @@
     openSceneInEditor({ id: null, name: "Световое шоу", type: "timeline", steps: captureToSteps(studioTake) });
   };
 
-  $("studio-preset-a").onclick = () => {
-    studioPresetA = JSON.parse(JSON.stringify(studioConfig.channels));
-    $("studio-caption-a").textContent = "A · сохранённый микшер";
+  function setStudioPresetA(channels, name) {
+    studioPresetA = JSON.parse(JSON.stringify(channels));
+    $("studio-caption-a").textContent = "A · " + name;
     showToast("Микс A сохранён для сравнения");
-  };
+  }
+
+  $("studio-preset-a").onclick = () => setStudioPresetA(studioConfig.channels, "сохранённый микшер");
 
   function replayStudioMix(frames, config) {
     const values = Array(Object.keys(studioLabels).length).fill(0);
@@ -1832,7 +1975,8 @@
     const result = await Bridge.call("music_capture", "recent");
     const frames = result?.frames || [];
     if (frames.length < 2) { showToast("Сначала дайте цветомузыке собрать несколько кадров"); return; }
-    const a = studioPresetA ? replayStudioMix(frames, studioPresetA) : frames.map(f => rgbToHex(...f.slice(1, 4)));
+    let mixA = studioPresetA;
+    let a = mixA ? replayStudioMix(frames, mixA) : frames.map(f => rgbToHex(...f.slice(1, 4)));
     let channels = studioConfig.channels;
     let b = replayStudioMix(frames, channels);
     const start = performance.now();
@@ -1842,6 +1986,10 @@
     $("studio-replay").textContent = "Остановить повтор";
     const draw = now => {
       if (!$("page-music").classList.contains("active")) { stopStudioReplay(); return; }
+      if (mixA !== studioPresetA) {
+        mixA = studioPresetA;
+        a = replayStudioMix(frames, mixA);
+      }
       if (channels !== studioConfig.channels) {
         channels = studioConfig.channels;
         b = replayStudioMix(frames, channels);

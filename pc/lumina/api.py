@@ -464,6 +464,16 @@ class LuminaController:
     def _studio_uses_screen(config):
         return bool(config["screen_mix"] or any(s["role"] == "screen" for s in config["strips"]))
 
+    def edit_studio_preset(self, edit: dict) -> dict:
+        if not isinstance(edit, dict) or "channels" not in edit:
+            return {"error": "Некорректные настройки пресета"}
+        with self._studio_link_lock:
+            result = self.studio.edit_preset(edit.get("name"), edit["channels"])
+            if "presets" in result:
+                self.storage.data["music_studio"] = self.studio.config
+                self.storage.save_debounced()
+            return result
+
     def connect_studio_strip(self, address: str) -> dict:
         address = address.upper()
         with self._studio_link_lock:

@@ -692,6 +692,18 @@
             <details open>
               <summary>Световой микшер</summary>
               <label class="check-row"><input type="checkbox" id="studio-mixer"> Использовать микшер вместо реакции из списка</label>
+              <div id="studio-presets" class="studio-presets hidden">
+                <div class="studio-actions">
+                  <select id="studio-preset-select" aria-label="Пресет микшера"></select>
+                  <button type="button" class="btn-secondary btn-sm" id="studio-preset-apply" disabled>Применить</button>
+                  <button type="button" class="btn-ghost btn-sm" id="studio-preset-compare" disabled>В микс A</button>
+                  <button type="button" class="btn-ghost btn-sm hidden" id="studio-preset-delete">Удалить</button>
+                </div>
+                <form class="studio-actions" id="studio-preset-form">
+                  <input id="studio-preset-name" type="text" maxlength="40" placeholder="Название своего пресета" aria-label="Название своего пресета" required>
+                  <button type="submit" class="btn-secondary btn-sm" id="studio-preset-save">Сохранить текущий микс</button>
+                </form>
+              </div>
               <div id="studio-channels" class="studio-channels"></div>
               <label class="studio-field" id="studio-screen-row">
                 <span>Экран + музыка</span>

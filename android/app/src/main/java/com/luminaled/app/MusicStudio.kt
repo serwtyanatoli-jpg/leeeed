@@ -13,6 +13,7 @@ internal class MusicStudio {
             "closed_hat" to "#00bdff", "open_hat" to "#58fff0", "ride" to "#72a6ff", "crash" to "#ffffff"
         )
         val mac = Regex("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
+        private const val MAX_PRESETS = 24
     }
 
     data class Strip(val address: String, val name: String, val role: String, val delayMs: Int) {
@@ -39,21 +40,39 @@ internal class MusicStudio {
 
     init { configure(JSONObject()) }
 
-    @Synchronized fun configure(config: JSONObject): JSONObject {
-        mixer = config.optBoolean("mixer")
-        screenMix = (config.optDouble("screen_mix", 0.0).takeIf { it.isFinite() } ?: 0.0).coerceIn(0.0, 1.0)
-        val night = config.optJSONObject("night") ?: JSONObject()
-        val requested = config.optJSONObject("channels") ?: JSONObject()
-        val channelJson = JSONObject()
-        mixChannels = channels.map { (id, default) ->
+    private fun normalizeChannels(requested: JSONObject): JSONObject {
+        val normalized = JSONObject()
+        for ((id, default) in channels) {
             val item = requested.optJSONObject(id) ?: JSONObject()
             val color = item.optString("color").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) } ?: default
             val gain = item.optDouble("gain", if (id == "vocal") 0.6 else 1.0)
                 .takeIf { it.isFinite() }?.coerceIn(0.0, 2.0) ?: 1.0
             val release = item.optInt("release_ms", 90).coerceIn(15, 1200)
-            channelJson.put(id, JSONObject().put("color", color).put("gain", gain).put("release_ms", release))
-            Channel(ColorMath.hexToRgb(color), gain, release)
+            normalized.put(id, JSONObject().put("color", color).put("gain", gain).put("release_ms", release))
         }
+        return normalized
+    }
+
+    @Synchronized fun configure(config: JSONObject, restorePresets: Boolean = false): JSONObject {
+        mixer = config.optBoolean("mixer")
+        screenMix = (config.optDouble("screen_mix", 0.0).takeIf { it.isFinite() } ?: 0.0).coerceIn(0.0, 1.0)
+        val night = config.optJSONObject("night") ?: JSONObject()
+        val channelJson = normalizeChannels(config.optJSONObject("channels") ?: JSONObject())
+        mixChannels = channels.keys.map { id ->
+            val item = channelJson.getJSONObject(id)
+            Channel(ColorMath.hexToRgb(item.getString("color")), item.getDouble("gain"), item.getInt("release_ms"))
+        }
+        val presets = if (restorePresets) {
+            val stored = config.optJSONObject("presets") ?: JSONObject()
+            val restored = JSONObject()
+            for (key in stored.keys()) {
+                val name = key.trim()
+                val preset = stored.optJSONObject(key) ?: continue
+                if (name.length in 1..40) restored.put(name, normalizeChannels(preset))
+                if (restored.length() == MAX_PRESETS) break
+            }
+            restored
+        } else settings.optJSONObject("presets") ?: JSONObject()
         val entries = config.optJSONArray("strips") ?: JSONArray()
         strips = (0 until min(3, entries.length())).mapNotNull { i ->
             val item = entries.optJSONObject(i) ?: return@mapNotNull null
@@ -71,7 +90,24 @@ internal class MusicStudio {
                 .put("brightness", ceiling.coerceIn(0.01, 1.0))
                 .put("fade_ms", night.optInt("fade_ms", 450).coerceIn(150, 2000)))
             .put("strips", JSONArray(strips.map { it.json() }))
+            .put("presets", presets)
         return settings
+    }
+
+    @Synchronized fun editPreset(rawName: String, channels: JSONObject?): JSONObject {
+        val name = rawName.trim()
+        if (name.length !in 1..40) return JSONObject().put("error", "Введите название до 40 символов")
+        val current = settings.getJSONObject("presets")
+        val presets = JSONObject(current, current.keys().asSequence().toList().toTypedArray())
+        if (channels == null) {
+            presets.remove(name)
+        } else {
+            if (presets.has(name)) return JSONObject().put("error", "Пресет с таким названием уже есть")
+            if (presets.length() >= MAX_PRESETS) return JSONObject().put("error", "Можно сохранить до 24 пресетов")
+            presets.put(name, normalizeChannels(channels))
+        }
+        settings = JSONObject(settings, settings.keys().asSequence().toList().toTypedArray()).put("presets", presets)
+        return JSONObject().put("presets", presets)
     }
 
     @Synchronized fun config(): JSONObject = settings

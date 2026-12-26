@@ -84,7 +84,7 @@ class AndroidLuminaController(private val ctx: Context) {
             runCatching { audio.configure(JSONObject(raw)) }
         }
         prefs.getString("music_studio", null)?.let { raw ->
-            runCatching { studio.configure(JSONObject(raw)) }
+            runCatching { studio.configure(JSONObject(raw), restorePresets = true) }
         }
         startAutomationThread()
     }
@@ -234,7 +234,7 @@ class AndroidLuminaController(private val ctx: Context) {
         studio.sample(currentRgb, levels, now)
     }
 
-    fun configureMusicStudio(config: JSONObject): JSONObject {
+    @Synchronized fun configureMusicStudio(config: JSONObject): JSONObject {
         val saved = studio.configure(config)
         val addresses = studio.strips.map { it.address }.toSet()
         for (address in studioLinks.keys) {
@@ -246,6 +246,12 @@ class AndroidLuminaController(private val ctx: Context) {
         prefs.edit().putString("music_studio", saved.toString()).apply()
         if (studioScreenActive && !studio.usesScreen()) StudioScreenService.stop(ctx)
         return saved
+    }
+
+    @Synchronized fun editStudioPreset(name: String, channels: JSONObject?): JSONObject {
+        val result = studio.editPreset(name, channels)
+        if (result.has("presets")) prefs.edit().putString("music_studio", studio.config().toString()).apply()
+        return result
     }
 
     fun canCaptureStudioScreen() = power && mode == "audio" && audio.running && studio.usesScreen()

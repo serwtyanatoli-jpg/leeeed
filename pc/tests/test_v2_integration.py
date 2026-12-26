@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lumina.api import LuminaController
+from lumina.music_studio import MusicStudio
+from lumina.storage import Storage
 
 
 def main():
@@ -35,6 +37,27 @@ def main():
     resp = json.loads(urllib.request.urlopen(req, timeout=3).read())
     assert resp["ok"] and resp["result"]["live_hex"] == "#0000ff"
     print("[OK] HTTP /api/call test_calibration_color:", resp["result"]["live_hex"])
+
+    state = dict(ctrl.get_full_state()["music_studio"])
+    preset = {"name": "  Ночной микс  ", "channels": state["channels"]}
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/call",
+        data=json.dumps({"method": "edit_studio_preset", "args": [preset]}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    resp = json.loads(urllib.request.urlopen(req, timeout=3).read())
+    assert resp["ok"] and resp["result"]["presets"] == {"Ночной микс": state["channels"]}
+    assert "error" in ctrl.edit_studio_preset(preset)
+    state.pop("presets")
+    state["channels"] = {**state["channels"], "kick": {"color": "#223344", "gain": 0.3}}
+    ctrl.configure_music_studio(state)
+    ctrl.storage.flush()
+    reloaded = MusicStudio(Storage().data["music_studio"]).config
+    assert reloaded["channels"]["kick"]["color"] == "#223344"
+    assert reloaded["presets"]["Ночной микс"] == preset["channels"]
+    assert ctrl.edit_studio_preset({"name": "Ночной микс", "channels": None}) == {"presets": {}}
+    print("[OK] Saved presets survive studio edits and settings reload")
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(2.0)

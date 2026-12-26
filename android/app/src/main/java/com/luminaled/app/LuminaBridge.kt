@@ -101,6 +101,14 @@ class LuminaBridge(
         ctrl.configureAlarm(enabled, timeStr, durMin, daysMask).toString()
     @JavascriptInterface fun preview_sunrise(): String = ctrl.previewSunrise().toString()
     @JavascriptInterface fun configure_music_studio(config: String): String = ctrl.configureMusicStudio(JSONObject(config)).toString()
+    @JavascriptInterface fun edit_studio_preset(edit: String): String {
+        val preset = JSONObject(edit)
+        val channels = preset.optJSONObject("channels")
+        if (!preset.has("channels") || (!preset.isNull("channels") && channels == null)) {
+            return JSONObject().put("error", "Некорректные настройки пресета").toString()
+        }
+        return ctrl.editStudioPreset(preset.optString("name"), channels).toString()
+    }
     @JavascriptInterface fun connect_studio_strip(address: String): String {
         var result = "{}"
         activity.ensureBlePermissions { result = ctrl.connectStudioStrip(address).toString() }
