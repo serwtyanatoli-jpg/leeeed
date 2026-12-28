@@ -18,11 +18,14 @@ from dataclasses import dataclass, field
 from typing import Callable, Deque, List, Optional, Tuple
 
 from bleak import BleakClient, BleakScanner
+from bleak.backends.device import BLEDevice
 from bleak.exc import BleakDeviceNotFoundError
 
 from . import protocol
 
 log = logging.getLogger("leeeed.ble")
+
+_Detection = Tuple[Optional[object], Optional[int], str, float, dict]
 
 try:
     from winrt.windows.devices.radios import Radio, RadioAccessStatus, RadioKind, RadioState  # type: ignore
@@ -553,6 +556,8 @@ class BleManager:
         self.auto_bt_reset: bool = False
         self._manual_disconnect: bool = False
         self._user_scanning: bool = False
+        self._scan_results: dict[str, _Detection] = {}
+        self._scan_expires = 0.0
 
         # Coalesced color stream + priority command queue + deduplication
         self._pending_color: Optional[bytes] = None
@@ -738,9 +743,13 @@ class BleManager:
 
     async def _scan_async(self, timeout: float, show_all: bool) -> List[dict]:
         self._user_scanning = True
+        self._scan_results.clear()
         self._log_event("info", f"Сканирование BLE ({timeout:.0f}с, все={show_all})...")
         try:
+            started = time.monotonic()
             devices_map = await BleakScanner.discover(timeout=timeout, return_adv=True)
+            scan_ms = (time.monotonic() - started) * 1000
+            self._scan_expires = time.monotonic() + 10.0
             found: List[DiscoveredDevice] = []
             for _addr, (dev, adv) in devices_map.items():
                 name = (dev.name or adv.local_name or "").strip()
@@ -749,6 +758,9 @@ class BleManager:
                 if not show_all and not supported:
                     continue
                 meta = _extract_winrt_adv_meta(dev, adv)
+                if meta["connectable"] is not False:
+                    meta["uuids"] = uuids
+                    self._scan_results[dev.address.upper()] = (dev, adv.rssi, name, scan_ms, meta)
                 proto_hint = protocol.detect_protocol_hint(name, uuids)
                 display_name = name
                 if not display_name:
@@ -801,7 +813,7 @@ class BleManager:
 
     async def _find_device_fast(
         self, address: str, timeout: float = 4.0
-    ) -> Tuple[Optional[object], Optional[int], str, float, dict]:
+    ) -> _Detection:
         """Early-exit targeted scanner: captures BLEDevice + WinRT address_type & connectability."""
         target_upper = address.upper()
         found_dev = None
@@ -861,6 +873,24 @@ class BleManager:
         return found_dev, found_rssi, found_name, elapsed_ms, found_meta
 
     # ==================== WINRT LINK HEALTH & BLUETOOTH RECOVERY ====================
+
+    async def _known_windows_strip(self, address: str, name: str) -> Optional[BLEDevice]:
+        if not _HAS_WINRT_BLE or not protocol.is_supported_device(name):
+            return None
+        try:
+            addr = int(address.replace(":", ""), 16)
+            device = await asyncio.wait_for(BluetoothLEDevice.from_bluetooth_address_async(addr), timeout=2.0)
+            if device is None:
+                return None
+            try:
+                if device.bluetooth_address == addr and device.name.strip().casefold() == name.strip().casefold():
+                    # The WinRT backend uses BLEDevice.address directly. A string would start another scan.
+                    return BLEDevice(address, name, None)
+            finally:
+                device.close()
+        except Exception:
+            log.debug("WinRT device lookup failed", exc_info=True)
+        return None
 
     async def _probe_winrt_link_state(self, address: str) -> Optional[bool]:
         """Checks if Windows still holds an active BLE Link-Layer connection to address."""
@@ -1182,7 +1212,10 @@ class BleManager:
         self._cancel_watchdog()
         assert self._connect_lock is not None
         async with self._connect_lock:
-            res = await self._connect_locked(address, name, timeout=timeout, allow_auto_reset=self.auto_bt_reset)
+            recent = self._scan_results.get(address.upper()) if time.monotonic() < self._scan_expires else None
+            res = await self._connect_locked(
+                address, name, timeout=timeout, allow_auto_reset=self.auto_bt_reset, first_detection=recent
+            )
         if (
             not res.get("connected")
             and self.auto_reconnect
@@ -1269,6 +1302,8 @@ class BleManager:
         allow_auto_reset: bool = False,
         max_attempts: int = 3,
         is_watchdog: bool = False,
+        first_detection: Optional[_Detection] = None,
+        try_known: bool = False,
     ) -> dict:
         await self._disconnect_internal(emit=False)
 
@@ -1311,23 +1346,28 @@ class BleManager:
                 if idx >= 3 and had_gatt_deadlock_this_call and self._consecutive_gatt_deadlocks >= 2:
                     break
 
-                eff_scan_t = scan_t
-                self.state_text = f"Попытка {idx}/{len(plans)} · поиск..."
-                self._emit_status()
-
-                ble_dev, rssi, found_name, scan_ms, adv_meta = await self._find_device_fast(
-                    self.device_address, timeout=eff_scan_t
-                )
+                # A second scan can miss a strip that only advertises intermittently.
+                if idx == 1 and first_detection is not None:
+                    ble_dev, rssi, found_name, scan_ms, adv_meta = first_detection
+                else:
+                    self.state_text = f"Попытка {idx}/{len(plans)} · поиск..."
+                    self._emit_status()
+                    ble_dev, rssi, found_name, scan_ms, adv_meta = await self._find_device_fast(
+                        self.device_address, timeout=scan_t
+                    )
                 last_adv_meta = adv_meta
                 if rssi is not None:
                     self.device_rssi = rssi
                 if found_name and (not self.device_name or self.device_name.startswith("BLE ")):
                     self.device_name = found_name
 
+                from_windows = ble_dev is None and idx == 1 and (not is_watchdog or try_known)
+                if from_windows:
+                    ble_dev = await self._known_windows_strip(self.device_address, name)
                 if ble_dev is None:
                     self._log_event(
                         "warn",
-                        f"Попытка {idx}/{len(plans)}: лента не ответила в эфире за {eff_scan_t:.1f}с",
+                        f"Попытка {idx}/{len(plans)}: лента не ответила в эфире за {scan_t:.1f}с",
                     )
                     last_exc = BleakDeviceNotFoundError(self.device_address, "Not advertising")
                     if idx == 1 and not saw_in_air_any:
@@ -1335,7 +1375,10 @@ class BleManager:
                         break
                     continue
 
-                saw_in_air_any = True
+                if from_windows:
+                    self.device_rssi = None
+                else:
+                    saw_in_air_any = True
                 adv_uuids = adv_meta.get("uuids") or []
                 if adv_uuids:
                     self._last_device_uuids = list(adv_uuids)
@@ -1348,11 +1391,10 @@ class BleManager:
                 label = f"{label_base} fff0" if use_fff0 else f"{label_base} (все сервисы)"
                 det_type = adv_meta.get("address_type")
                 conn_tag = "да" if adv_meta.get("connectable") is True else ("маяк!" if adv_meta.get("connectable") is False else "?")
-                self._log_event(
-                    "info",
-                    f"Попытка {idx}/{len(plans)}: найдена за {scan_ms:.0f} мс "
-                    f"(RSSI {rssi} dBm, addr={det_type or '?'}, conn={conn_tag}) → {label}",
+                source = "нет сигнала, пробую сохранённый адрес Windows" if from_windows else (
+                    f"найдена за {scan_ms:.0f} мс (RSSI {rssi} dBm, addr={det_type or '?'}, conn={conn_tag})"
                 )
+                self._log_event("info", f"Попытка {idx}/{len(plans)}: {source} → {label}")
 
                 # Short settle gap: 240ms on attempt 1 (RTL8761B safe), 60ms on retry after fast NotFound
                 settle_s = 0.06 if (idx >= 2 and isinstance(last_exc, BleakDeviceNotFoundError)) else 0.24
@@ -1366,8 +1408,11 @@ class BleManager:
 
                 # Prefer WinRT default from_bluetooth_address_async (None) for public addresses so we avoid
                 # deprecated from_bluetooth_address_with_bluetooth_address_type_async; keep random first for random strips.
-                if det_type == "random":
-                    addr_candidates: List[Optional[str]] = ["random", None, "public"]
+                addr_candidates: List[Optional[str]]
+                if from_windows:
+                    addr_candidates = [None]
+                elif det_type == "random":
+                    addr_candidates = ["random", None, "public"]
                 else:
                     addr_candidates = [None, "public", "random"]
 
@@ -1393,7 +1438,7 @@ class BleManager:
                     # On final attempt's last address_type fallback, try string MAC so Bleak resolves fresh WinRT args
                     target_arg: object = (
                         self.device_address
-                        if (idx == len(plans) and at_idx == len(addr_candidates) - 1)
+                        if (not from_windows and idx == len(plans) and at_idx == len(addr_candidates) - 1)
                         else ble_dev
                     )
 
@@ -1448,7 +1493,7 @@ class BleManager:
                         self._log_event(
                             "info",
                             f"Подключено к {self.device_name or 'BLE LED'} за {conn_ms:.0f} мс "
-                            f"(proto={detected_proto}, addr={addr_type or 'auto'}, RSSI={self.device_rssi} dBm, "
+                            f"(proto={detected_proto}, addr={addr_type or 'auto'}, RSSI={self.device_rssi if self.device_rssi is not None else '?'} dBm, "
                             f"char={chosen_char.uuid[-12:]}, no_resp={self._write_without_response})",
                         )
                         self._emit_status()
@@ -1465,7 +1510,7 @@ class BleManager:
                         conn_ms = (time.perf_counter() - t_conn) * 1000.0
                         await self._force_release_bleak_session(client)
 
-                        if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+                        if not from_windows and isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
                             self._consecutive_gatt_timeouts += 1
                             had_gatt_timeout_this_call = True
                             link_alive = await self._probe_winrt_link_state(self.device_address)
@@ -1510,6 +1555,8 @@ class BleManager:
 
                 if connected_ok:
                     return self.get_status()
+                if from_windows:
+                    break
 
                 # If Windows confirmed this device is a NON-CONNECTABLE beacon and all address_types returned None, stop hammering!
                 if confirmed_non_connectable and isinstance(last_exc, BleakDeviceNotFoundError):
@@ -1636,6 +1683,7 @@ class BleManager:
                         allow_auto_reset=self.auto_bt_reset,
                         max_attempts=2,
                         is_watchdog=True,
+                        try_known=True,
                     )
                 if res.get("connected") or self._last_connect_non_connectable:
                     return
@@ -1658,6 +1706,7 @@ class BleManager:
                         allow_auto_reset=False,
                         max_attempts=2,
                         is_watchdog=True,
+                        try_known=not initial_immediate and quick_delay == 2.5,
                     )
                 if res.get("connected"):
                     self._reconnect_count += 1
@@ -1676,7 +1725,8 @@ class BleManager:
                     continue
 
                 try:
-                    ble_dev, rssi, _nm, _ms, adv_meta = await self._find_device_fast(addr, timeout=5.0)
+                    detection = await self._find_device_fast(addr, timeout=5.0)
+                    ble_dev, rssi, _nm, _ms, adv_meta = detection
                     last_bt_err_msg = ""
                 except Exception as exc:
                     err = _format_ble_error(exc)
@@ -1708,6 +1758,7 @@ class BleManager:
                         allow_auto_reset=self.auto_bt_reset,
                         max_attempts=2,
                         is_watchdog=True,
+                        first_detection=detection,
                     )
                 if res.get("connected"):
                     self._reconnect_count += 1
@@ -1741,6 +1792,7 @@ class BleManager:
         await self._disconnect_internal(emit=True)
 
     async def _disconnect_internal(self, emit: bool = True) -> None:
+        self._scan_results.clear()
         if self._client is not None:
             await self._force_release_bleak_session(self._client)
             self._client = None

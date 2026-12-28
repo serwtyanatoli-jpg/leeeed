@@ -482,6 +482,96 @@ def test_yandex_smart_home_endpoints():
         srv.stop()
 
 
+def test_ble_single_advertisement():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    dev = SimpleNamespace(address="AA:BB:CC:DD:EE:FF", name="ELK-BLEDOM",
+                          details=SimpleNamespace(adv=SimpleNamespace(is_connectable=True, bluetooth_address_type=0)))
+    adv = SimpleNamespace(rssi=-74, service_uuids=[protocol.SERVICE_UUID])
+    char = SimpleNamespace(uuid="fff3", properties=["write-without-response"])
+    miss = (None, None, "", 4000, {})
+    hit = (dev, -74, dev.name, 250, {"connectable": True, "address_type": "public"})
+    bm = BleManager()
+    try:
+        bm.device_address = dev.address
+        bm.device_name = dev.name
+        with patch("lumina.ble_manager._HAS_WINRT_BLE", False), \
+                patch("lumina.ble_manager.BleakClient") as client, \
+                patch.object(bm, "_pick_write_char", return_value=(char, "elk")), \
+                patch.object(bm, "_force_release_bleak_session", new_callable=AsyncMock), \
+                patch.object(bm, "_find_device_fast", side_effect=[miss, miss, hit, asyncio.CancelledError]) as find, \
+                patch("lumina.ble_manager.asyncio.sleep", new_callable=AsyncMock):
+            client.return_value.connect = AsyncMock()
+            # Two quick misses, then just one advertisement in passive standby.
+            asyncio.run_coroutine_threadsafe(bm._watchdog_loop(), bm._loop).result(timeout=3)
+            assert bm.connected and find.await_count == 3
+            assert client.call_args.args[0] is dev
+            bm.disconnect()
+
+            bm.auto_reconnect = False
+            with patch("lumina.ble_manager.BleakScanner.discover", return_value={dev.address: (dev, adv)}):
+                assert bm.scan()[0]["address"] == dev.address
+            assert bm.connect(dev.address.lower())["connected"]
+            assert client.call_args.args[0] is dev and find.await_count == 3
+            bm.disconnect()
+            find.side_effect = [miss, miss, miss]
+            assert not bm.connect(dev.address)["connected"]
+            with patch("lumina.ble_manager.BleakScanner.discover", return_value={dev.address: (dev, adv)}):
+                bm.scan()
+                assert not bm.connect("00:11:22:33:44:55")["connected"]
+                bm.scan()
+                bm._scan_expires = 0
+                assert not bm.connect(dev.address)["connected"]
+                assert find.await_count == 6 and client.call_count == 2
+
+                bm.scan()
+                client.return_value.connect.side_effect = [OSError("GATT failure"), None]
+                find.side_effect = [hit]
+                assert bm.connect(dev.address)["connected"]
+                assert find.await_count == 7 and client.call_count == 4
+                bm.disconnect()
+    finally:
+        bm.shutdown()
+
+
+def test_ble_windows_known_strip():
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    address = "AA:BB:CC:DD:EE:FF"
+    known = SimpleNamespace(bluetooth_address=0xAABBCCDDEEFF, name="ELK-BLEDOM  ", close=Mock())
+    char = SimpleNamespace(uuid="fff3", properties=["write-without-response"])
+    bm = BleManager()
+    try:
+        bm.device_address, bm.device_name = address, "ELK-BLEDOM"
+        with patch("lumina.ble_manager._HAS_WINRT_BLE", True), \
+                patch("lumina.ble_manager.BluetoothLEDevice", create=True) as winrt, \
+                patch("lumina.ble_manager.BleakClient") as client, \
+                patch.object(bm, "_pick_write_char", return_value=(char, "elk")), \
+                patch.object(bm, "_force_release_bleak_session", new_callable=AsyncMock), \
+                patch.object(bm, "_find_device_fast", return_value=(None, None, "", 4000, {})) as find, \
+                patch("lumina.ble_manager.asyncio.sleep", side_effect=[None, None, asyncio.CancelledError]):
+            winrt.from_bluetooth_address_async = AsyncMock(return_value=known)
+            client.return_value.connect = AsyncMock()
+            asyncio.run_coroutine_threadsafe(bm._watchdog_loop(initial_immediate=True), bm._loop).result(timeout=3)
+            assert bm.connected and find.await_count == 1
+            assert client.call_args.args[0].address == address and bm.device_rssi is None
+            known.close.assert_called_once()
+            bm.disconnect()
+
+            bm.auto_reconnect = False
+            known.name = "Other device"
+            assert not bm.connect(address, "ELK-BLEDOM")["connected"]
+            assert client.call_count == 1 and known.close.call_count == 2
+            known.name = "ELK-BLEDOM"
+            known.bluetooth_address += 1
+            assert not bm.connect(address, "ELK-BLEDOM")["connected"]
+            assert client.call_count == 1 and known.close.call_count == 3
+    finally:
+        bm.shutdown()
+
+
 def test_ble_resilience_v42():
     import asyncio
     # Weak RSSI adaptive FPS ceiling prevents Realtek RTL8761B TX queue drops
@@ -636,6 +726,8 @@ if __name__ == "__main__":
     test_quiet_drum_rolls()
     test_snare_click_and_simultaneous_hat()
     test_yandex_smart_home_endpoints()
+    test_ble_single_advertisement()
+    test_ble_windows_known_strip()
     test_ble_resilience_v42()
     test_bt_adapter_parsing_and_hard_reset_v421()
     test_studio_mixing_routing_and_capture()
