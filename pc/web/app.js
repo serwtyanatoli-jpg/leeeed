@@ -15,6 +15,7 @@
   const $ = (id) => document.getElementById(id);
 
   function syncPlatformClasses() {
+    $("ym").classList.toggle("hidden", useWifiRemote || isBrowserRemote());
     document.body.classList.toggle("browser-remote", isBrowserRemote());
     document.body.classList.toggle("wifi-remote-active", useWifiRemote);
     const isAndroidBle = isAndroid && !useWifiRemote;
@@ -821,9 +822,11 @@
       appState.active_scene_id = sc.id;
     }
     liveMode = "scene";
-    const spd = sc.speed || 1.0;
-    $("scene-speed-slider").value = spd;
-    $("scene-speed-val").textContent = spd.toFixed(1) + "×";
+    const slider = $("scene-speed-slider");
+    slider.max = ["sparkle", "storm", "heartbeat", "fire", "candle"].includes(sc.engine) ? "1.25" : "3";
+    const spd = Math.min(Number(slider.max), sc.speed || 1.0);
+    slider.value = spd;
+    $("scene-speed-val").textContent = spd.toFixed(2) + "×";
     syncSliderFill($("scene-speed-slider"));
     renderScenes();
     renderQuickScenes();
@@ -943,7 +946,7 @@
 
   $("scene-speed-slider").addEventListener("input", (e) => {
     const v = parseFloat(e.target.value);
-    $("scene-speed-val").textContent = v.toFixed(1) + "×";
+    $("scene-speed-val").textContent = v.toFixed(2) + "×";
     Bridge.call("set_scene_speed", v);
   });
 
@@ -1431,6 +1434,68 @@
   }
 
   let activeAudioReaction = "bass_punch";
+  const ymMode = $("ym-mode"), ymPin = $("ym-pin"), ymCover = $("ym-cover");
+  const ymNames = {};
+  for (const button of document.querySelectorAll("#audio-reaction-seg [data-react]")) {
+    ymNames[button.dataset.react] = button.textContent;
+    ymPin.add(new Option(button.textContent, button.dataset.react));
+  }
+  let ymKey = "", ymBusy = false, ymRunning = false, ymPending;
+  async function refreshYandex(change = {}) {
+    if (useWifiRemote || isBrowserRemote()) return;
+    if (ymBusy) {
+      if (change.mode || change.key) ymPending = change;
+      return;
+    }
+    ymBusy = true;
+    try {
+      const state = await Bridge.call("yandex_music", { known: ymCover.hasAttribute("src") ? ymKey : "", ...change });
+      if (!state || useWifiRemote) return;
+      const { mode, title, artist, playing, colors, art, key, pin, style, bpm, error } = state;
+      ymMode.value = mode;
+      if (ymKey !== key) ymCover.removeAttribute("src");
+      ymKey = key || "";
+      if (art) ymCover.src = "data:image/jpeg;base64," + art;
+      ymCover.classList.toggle("hidden", !ymCover.hasAttribute("src"));
+      $("ym-title").textContent = title || "Smart Music";
+      $("ym-artist").textContent = artist || "";
+      $("ym-bpm").textContent = playing && bpm ? " · ≈ " + bpm + " BPM" : "";
+      $("ym").style.setProperty("--ym-tint", colors ? colors[0] + "30" : "#ffcb3410");
+      $("ym-colors").classList.toggle("hidden", !colors);
+      if (colors) Array.from($("ym-colors").children).forEach((el, i) => el.style.background = colors[i]);
+      $("ym-pin-row").classList.toggle("hidden", !key || mode !== "auto");
+      ymPin.value = pin || "";
+      $("ym-access").classList.toggle("hidden", error !== "permission");
+      let info;
+      if (mode === "off") info = "Цвета обложки или автоматический подбор стиля и плавности под музыку.";
+      else if (!ymRunning) info = "Нажмите «Запустить» и включите трек в приложении Яндекс Музыки.";
+      else if (error === "permission") info = "Для определения трека разрешите leeeed доступ к уведомлениям. Используются только данные плеера.";
+      else if (error) info = "Медиасессия недоступна. Повторяем подключение.";
+      else if (!key) info = "Ожидаем трек в приложении Яндекс Музыки. Пока действуют ручные настройки.";
+      else if (!playing) info = "Пауза · действуют ручные настройки";
+      else {
+        const name = mode === "auto" ? ymNames[pin || style] : ymNames[activeAudioReaction];
+        info = [pin && mode === "auto" ? "Закреплено" : "", name || "Анализируем звук",
+          colors ? "Цвета обложки" : "Нет обложки, выбрана ваша палитра"].filter(Boolean).join(" · ");
+      }
+      $("ym-info").textContent = info;
+    } catch {
+      $("ym-info").textContent = "Не удалось получить данные Яндекс Музыки.";
+    } finally {
+      ymBusy = false;
+      if (ymPending) {
+        const pending = ymPending;
+        ymPending = null;
+        refreshYandex(pending);
+      }
+    }
+  }
+  ymMode.onchange = () => refreshYandex({ mode: ymMode.value });
+  ymPin.onchange = () => refreshYandex({ pin: ymPin.value, key: ymKey });
+  $("ym-access").onclick = () => Bridge.call("music_access");
+  setInterval(() => {
+    if (!document.hidden && pageMusicEl.classList.contains("active")) refreshYandex();
+  }, 1000);
   let activeAndroidAudioSrc = "system";
 
   const AUDIO_MODE_DESCRIPTIONS = {
@@ -3396,6 +3461,7 @@
     }
 
     // Audio Telemetry
+    ymRunning = Boolean(tick.audio_running);
     const t = tick.audio_telemetry || {};
     if (Array.isArray(t.bands) && t.bands.length === 16) {
       liveAudioBands = t.bands;

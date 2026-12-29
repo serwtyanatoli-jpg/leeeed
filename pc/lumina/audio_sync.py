@@ -14,6 +14,7 @@ from typing import Callable, Deque, Dict, List, Optional, Tuple
 import numpy as np
 
 from .effects import hex_to_rgb, lerp_rgb
+from .yandex_music import YandexMusic
 
 log = logging.getLogger("leeeed.audio")
 
@@ -817,6 +818,7 @@ class AudioSyncEngine:
     def __init__(self, on_rgb: Callable[[int, int, int], None], on_frame=None):
         self._on_rgb = on_rgb
         self._on_frame = on_frame
+        self.yandex = YandexMusic()
         self._lock = threading.Lock()
         self._running = False
         self._shutdown = False
@@ -1001,6 +1003,7 @@ class AudioSyncEngine:
     def start(self) -> dict:
         with self._lock:
             self._running = True
+            self.yandex.configure(self.yandex.mode, True)
             self.last_error = ""
         self._cmd_q.put(("start", None, None))
         return self.get_config()
@@ -1008,6 +1011,7 @@ class AudioSyncEngine:
     def stop(self) -> None:
         with self._lock:
             was_running = self._running
+            self.yandex.configure(self.yandex.mode, False)
             self.solo_band = -1
             self._running = False
             self.telemetry = {
@@ -1032,6 +1036,7 @@ class AudioSyncEngine:
             done_evt.wait(timeout=1.5)
 
     def shutdown(self) -> None:
+        self.yandex.closed.set()
         with self._lock:
             self._running = False
             self._shutdown = True
@@ -1123,6 +1128,7 @@ class AudioSyncEngine:
         if pyaudio is None:
             with self._lock:
                 self.last_error = "PyAudioWPatch не установлен"
+                self.yandex.configure(self.yandex.mode, False)
                 self._running = False
             return
 
@@ -1227,6 +1233,15 @@ class AudioSyncEngine:
 
                     now = time.monotonic()
 
+                    track = self.yandex.active()
+                    if track:
+                        if track.get("colors"):
+                            pal_id, use_pal = "custom", True
+                            cb_hex, cm_hex, ch_hex = track["colors"]
+                        if self.yandex.mode == "auto":
+                            react_mode = self.yandex.pins.get(track["key"], self.yandex.analysis.style)
+                            smooth = self.yandex.analysis.smoothing
+
                     # Preserve every onset even when callbacks arrive in a batch.
                     for index, raw_b in enumerate(chunks_raw or [b""]):
                         if raw_b:
@@ -1247,6 +1262,10 @@ class AudioSyncEngine:
                             sub_kick=sub_kick, solo_band=solo_band,
                             adaptive_percussion=adaptive, quiet_percussion=quiet, neural_cymbals=neural,
                         )
+                        if track:
+                            self.yandex.analysis.step(timestamp, telem["bass"], telem["sub"], telem["mid"],
+                                                      telem["high"], telem["kick"] == 1, telem["snare"] == 1,
+                                                      telem["drop"])
 
                     with self._lock:
                         self.telemetry = telem

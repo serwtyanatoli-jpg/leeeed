@@ -76,7 +76,7 @@ class AndroidLuminaController(private val ctx: Context) {
     @Volatile var studioScreenActive = false
         private set
     val effects = EffectsEngine { rF, gF, bF -> emitSoftwareRgbf(rF, gF, bF) }
-    val audio = AudioMicEngine(::onMusicFrame)
+    val audio = AudioMicEngine(YandexMusic(ctx.applicationContext), ::onMusicFrame)
 
     init {
         loadPrefs()
@@ -154,17 +154,35 @@ class AndroidLuminaController(private val ctx: Context) {
 
         val scJson = prefs.getString("scenes", null)
         val cfgVer = prefs.getInt("cfg_ver", 2)
-        scenesArray = if (cfgVer < 4) {
-            prefs.edit().putInt("cfg_ver", 4).apply()
-            loadDefaultScenes()
-        } else {
-            try {
-                if (!scJson.isNullOrBlank()) JSONArray(scJson) else loadDefaultScenes()
-            } catch (_: Exception) {
-                loadDefaultScenes()
-            }
+        scenesArray = try {
+            if (scJson.isNullOrBlank()) JSONArray() else JSONArray(scJson)
+        } catch (_: Exception) {
+            JSONArray()
         }
-        if (scenesArray.length() == 0) scenesArray = loadDefaultScenes()
+        if (cfgVer < 5 || scenesArray.length() == 0) {
+            val defaults = loadDefaultScenes()
+            if (defaults.length() == 0) return
+            val stock = (0 until defaults.length()).associate {
+                val preset = defaults.getJSONObject(it)
+                preset.optString("id") to preset
+            }.toMutableMap()
+            val merged = JSONArray()
+            for (i in 0 until scenesArray.length()) {
+                val scene = scenesArray.optJSONObject(i) ?: continue
+                val id = scene.optString("id")
+                val preset = stock[id]
+                val description = scene.optString("description")
+                if (preset == null) {
+                    merged.put(scene)
+                } else if (scene.optString("name") != preset.optString("name") ||
+                    description == "Свой генератор эффекта" || description.endsWith(" цветовых узлов")) {
+                    stock[id] = scene
+                }
+            }
+            stock.values.forEach { merged.put(it) }
+            scenesArray = merged
+            prefs.edit().putInt("cfg_ver", 5).putString("scenes", merged.toString()).apply()
+        }
     }
 
     private fun saveScenes() {
@@ -553,7 +571,7 @@ class AndroidLuminaController(private val ctx: Context) {
         power = true
         mode = "scene"
         activeSceneId = sceneId
-        activeSceneSpeed = found.optDouble("speed", 1.0)
+        activeSceneSpeed = effects.sceneSpeed(found, found.optDouble("speed", 1.0))
         effects.start(found, activeSceneSpeed)
         return getLiveTickJson()
     }
@@ -564,7 +582,7 @@ class AndroidLuminaController(private val ctx: Context) {
         power = true
         mode = "scene"
         activeSceneId = "__preview__"
-        activeSceneSpeed = sc.optDouble("speed", 1.0)
+        activeSceneSpeed = effects.sceneSpeed(sc, sc.optDouble("speed", 1.0))
         effects.start(sc, activeSceneSpeed)
         return getLiveTickJson()
     }
@@ -597,8 +615,7 @@ class AndroidLuminaController(private val ctx: Context) {
     }
 
     fun setSceneSpeed(speed: Double): JSONObject {
-        activeSceneSpeed = speed.coerceIn(0.1, 4.0)
-        effects.setSpeed(activeSceneSpeed)
+        activeSceneSpeed = effects.setSpeed(speed.coerceIn(0.1, 4.0))
         return JSONObject().put("speed", activeSceneSpeed)
     }
 

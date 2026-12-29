@@ -20,7 +20,7 @@
 
 **Cross-platform Bluetooth LE LED Strip Studio crafted in Obsidian Pulse**
 
-*50 FPS BLE · Zero-Freeze DXGI Ambilight · 12 Drum-Reactive Music Modes (Kick / Snare / 808 / Drop) · 33 Scenes + Timeline Editor · Yandex Alice & MQTT · 120 FPS Android UI*
+*50 FPS BLE · Zero-Freeze DXGI Ambilight · 12 Drum-Reactive Music Modes (Kick / Snare / 808 / Drop) · 41 Scenes + Timeline Editor · Yandex Alice & MQTT · 120 FPS Android UI*
 
 <br/>
 
@@ -78,7 +78,7 @@
 - Configurable capture zones (*Full Screen / Edges / Top / Bottom / Center*), 21:9 letterbox & taskbar rejection, and silky 50 FPS output interpolation.
 
 ### Scenes, Timeline Editor & Smart PC Automation
-- **33 Built-in Scenes** + **Visual Timeline & Procedural Editor** (Catmull-Rom / OKLab flow, JSON import/export, live strip preview).
+- **41 Built-in Scenes** + **Visual Timeline & Procedural Editor** (Catmull-Rom / OKLab flow, JSON import/export, live strip preview).
 - **Living Modes**: 24h Circadian Rhythm, Sunrise Alarm, Sleep Timer, Light Pomodoro, Live Weather (Open-Meteo), PC Telemetry Pulse (GPU temp / CPU load), Keyboard & Mouse Reactive FX.
 - **Smart PC**: visual notifications (Telegram, Discord, Steam, WhatsApp), per-app `.exe` lighting profiles, AFK idle dimming, and a **floating HUD mini-controller** over games (`Ctrl+Alt+Space`).
 
@@ -152,7 +152,7 @@ leeeed/
 ├── android/                # Android app (Kotlin + BLE GATT + Quick Tile + Widget)
 │   └── build_apk.ps1       # Web UI sync + APK build script
 ├── shared/                 # Shared resources between PC and Android
-│   ├── default_scenes.json # 33 built-in scenes
+│   ├── default_scenes.json # 41 built-in scenes
 │   └── protocol.md         # BLE LED protocol reference
 └── docs/assets/            # Hero banner and UI screenshots
 ```

@@ -11,7 +11,10 @@ import java.util.ArrayDeque
 import kotlin.math.*
 
 /** Music lighting from the global mix or continuous microphone PCM. */
-class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, Boolean) -> Unit) {
+class AudioMicEngine(private val yandex: YandexMusic,
+                     private val onFrame: (Triple<Int, Int, Int>, DoubleArray, Boolean) -> Unit) {
+    fun yandexRequest(request: JSONObject) = yandex.request(request, running, validModes)
+
     @Volatile var running = false
         private set
     @Volatile var lastError = ""
@@ -240,6 +243,7 @@ class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, B
     fun start() {
         if (running) return
         running = true
+        yandex.refresh(true)
         lastError = ""
         resetDsp()
         if (sourceMode == "system") {
@@ -259,6 +263,7 @@ class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, B
     @Synchronized
     fun stop() {
         running = false
+        yandex.refresh(false)
         try {
             visualizer?.enabled = false
             visualizer?.release()
@@ -308,7 +313,9 @@ class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, B
         val nowMs = android.os.SystemClock.elapsedRealtime()
         dsp.analyze(nowMs, sensitivity, bandGains, kickGain, snareGain, hatGain, rideGain, crashGain,
             adaptivePercussion, quietPercussion, neuralCymbals)
-        val sm = smoothing
+        val track = yandex.track?.takeIf { it.playing }
+        val auto = track != null && yandex.mode == "auto"
+        val sm = if (auto) track!!.analysis.smoothing else smoothing
         val frames = dsp.elapsed
         val retention = (sm * 0.65).pow(frames)
         for (i in smBands.indices) smBands[i] += (dsp.bands[i] - smBands[i]) * (1 - retention)
@@ -351,7 +358,10 @@ class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, B
         val level = max(smB, max(smM * 0.88, smH * 0.88))
         val fl = minFloor
 
-        val (hb, hm, hh) = if (paletteId == "custom") Triple(customBass, customMid, customHigh)
+        track?.analysis?.step(nowMs, smB, sm808, smM, smH, dsp.kickHit, dsp.snareHit, dropHeat)
+        val reactionMode = if (auto) track!!.pin ?: track.analysis.style else this.reactionMode
+        val usePaletteColors = track?.colors != null || this.usePaletteColors
+        val (hb, hm, hh) = track?.colors ?: if (paletteId == "custom") Triple(customBass, customMid, customHigh)
         else palettes[paletteId] ?: palettes["new_year"]!!
         val cb = ColorMath.hexToRgb(hb)
         val cm = ColorMath.hexToRgb(hm)
@@ -547,6 +557,7 @@ class AudioMicEngine(private val onFrame: (Triple<Int, Int, Int>, DoubleArray, B
             lastError = "Ошибка микрофона: ${e.message}"
             running = false
         } finally {
+            if (Thread.currentThread() === thread && !running) yandex.refresh(false)
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
         }

@@ -231,20 +231,21 @@ def evaluate_timeline(scene: dict, elapsed: float) -> RGB:
     return rgbf_to_rgb(evaluate_timeline_float(scene, elapsed))
 
 
+def scene_speed(scene: dict, speed: float) -> float:
+    limit = 1.25 if scene.get("engine") in ("sparkle", "storm", "heartbeat", "fire", "candle") else 5.0
+    return max(0.05, min(limit, speed))
+
+
 class ProceduralState:
     def __init__(self) -> None:
-        self.fire_level: float = 0.65
-        self.fire_target: float = 0.7
-        self.fire_next: float = 0.0
-        self.storm_flash: float = 0.0
-        self.storm_next: float = 1.5
-        self.sparkle_val: float = 0.0
-        self.sparkle_next: float = 0.4
+        self.fire_level = 0.65
+        self.fire_target = 0.7
+        self.fire_next = 0.0
 
 
 def evaluate_generator_float(scene: dict, elapsed: float, dt: float, st: ProceduralState) -> RGBF:
     engine = scene.get("engine", "rainbow")
-    speed = max(0.05, float(scene.get("speed", 1.0)))
+    speed = scene_speed(scene, float(scene.get("speed", 1.0)))
     intensity = max(0.05, min(1.0, float(scene.get("intensity", 0.8))))
     palette_hex = scene.get("palette") or ["#ff0022", "#0048ff"]
     palette = [hex_to_rgbf(c) for c in palette_hex]
@@ -283,66 +284,44 @@ def evaluate_generator_float(scene: dict, elapsed: float, dt: float, st: Procedu
 
     if engine == "fire":
         if elapsed >= st.fire_next:
-            st.fire_target = random.uniform(0.36, 1.0)
-            st.fire_next = elapsed + random.uniform(0.06, 0.24) / speed
-        st.fire_level += (st.fire_target - st.fire_level) * min(1.0, dt * 10.0 * speed)
-        flicker = st.fire_level + 0.07 * math.sin(t * 11.0) * intensity
-        flicker = max(0.20, min(1.0, flicker))
-        c = sample_palette_rgbf(palette, max(0.0, min(0.999, flicker * 0.9)))
-        k = lerp(0.55, 1.0, flicker)
+            st.fire_target = random.uniform(0.35, 0.85)
+            st.fire_next = elapsed + random.uniform(0.6, 1.5) / speed
+        st.fire_level += (st.fire_target - st.fire_level) * min(1.0, dt * 1.8 * speed)
+        flicker = 0.55 + intensity * (st.fire_level - 0.55 + 0.04 * math.sin(t * 3.2))
+        c = sample_palette_rgbf(palette, flicker * 0.85)
+        k = lerp(0.7, 1.0, flicker)
         return (c[0] * k, c[1] * k, c[2] * k)
 
     if engine == "candle":
-        wave = (
-            0.55 * math.sin(t * 2.9)
-            + 0.30 * math.sin(t * 6.8 + 1.1)
-            + 0.15 * math.sin(t * 14.3 + 2.3)
-        )
-        k = max(0.48, min(1.0, 0.84 + 0.16 * wave * intensity))
-        c = lerp_oklab_rgbf(palette[0], palette[-1], 0.5 + 0.5 * wave)
+        wave = 0.7 * math.sin(t * 1.8) + 0.3 * math.sin(t * 3.4 + 1.1)
+        k = 0.9 + 0.1 * wave * intensity
+        c = lerp_oklab_rgbf(palette[0], palette[-1], 0.5 + 0.5 * wave * intensity)
         return (c[0] * k, c[1] * k, c[2] * k)
 
-    if engine == "storm":
-        if elapsed >= st.storm_next:
-            st.storm_flash = random.uniform(0.75, 1.0)
-            if random.random() < 0.45:
-                st.storm_next = elapsed + random.uniform(0.10, 0.26)
-            else:
-                st.storm_next = elapsed + random.uniform(1.4, 5.0) / speed
-        st.storm_flash = max(0.0, st.storm_flash - dt * 6.0)
-        bg_pos = 0.5 + 0.5 * math.sin(t * 0.28)
-        c_bg = lerp_oklab_rgbf(palette[0], palette[min(1, len(palette) - 1)], bg_pos)
-        c_bolt = palette[-1] if len(palette) >= 3 else (0.88, 0.94, 1.0)
-        flash = (st.storm_flash ** 1.5) * intensity
-        return lerp_oklab_rgbf(c_bg, c_bolt, flash)
+    if engine in ("sparkle", "storm"):
+        # A long, gently varying swell over a moving background.
+        period = 6.4 if engine == "sparkle" else 10.0
+        phase = t * (2 * math.pi / period) + 0.4 * math.sin(t * 0.27)
+        glow = (0.5 - 0.5 * math.cos(phase)) ** 2
+        base = sample_palette_rgbf(palette[:-1] or palette, t * 0.034)
+        return lerp_oklab_rgbf(base, palette[-1], glow * intensity)
 
     if engine == "breathe":
         phase = (t / 8.0) % 1.0
         breath = (0.5 - 0.5 * math.cos(phase * 2.0 * math.pi)) ** 1.35
-        cycle_idx = int(t // 8.0)
-        c = palette[cycle_idx % len(palette)]
-        min_l = lerp(0.38, 0.08, intensity)
+        c = sample_palette_rgbf(palette, (t / 8.0 - 0.5) / len(palette))
+        min_l = lerp(0.65, 0.30, intensity)
         k = lerp(min_l, 1.0, breath)
         return (c[0] * k, c[1] * k, c[2] * k)
 
     if engine == "heartbeat":
-        # Realistic double cardiac beat (lub-dub ... pause) at ~64 BPM
-        cycle = (t * 0.92) % 1.0
-        b1 = math.exp(-((cycle - 0.14) / 0.042) ** 2)
-        b2 = 0.72 * math.exp(-((cycle - 0.30) / 0.055) ** 2)
+        cycle = (t * 0.52) % 1.0
+        b1 = math.exp(-((cycle - 0.23) / 0.095) ** 2)
+        b2 = 0.65 * math.exp(-((cycle - 0.45) / 0.10) ** 2)
         pulse = max(0.0, min(1.0, (b1 + b2) * intensity))
         c_bg = palette[0]
         c_hi = palette[-1] if len(palette) >= 2 else (1.0, 0.04, 0.22)
         return lerp_oklab_rgbf(c_bg, c_hi, pulse)
-
-    if engine == "sparkle":
-        if elapsed >= st.sparkle_next:
-            st.sparkle_val = random.uniform(0.55, 1.0)
-            st.sparkle_next = elapsed + random.uniform(0.18, 0.80) / speed
-        st.sparkle_val = max(0.0, st.sparkle_val - dt * 4.5)
-        c_base = sample_palette_rgbf(palette[: max(1, len(palette) - 1)], (t * 0.07) % 1.0)
-        c_spark = palette[-1]
-        return lerp_oklab_rgbf(c_base, c_spark, st.sparkle_val * intensity)
 
     return sample_palette_rgbf(palette, (t * 0.09) % 1.0)
 
@@ -385,14 +364,16 @@ class EffectRunner:
         self._thread: Optional[threading.Thread] = None
         self._state = ProceduralState()
         self._speed_override: Optional[float] = None
-        self._start_ts: float = 0.0
+        self._elapsed = 0.0
+        self._last_ts = 0.0
 
     def start(self, scene: dict, speed_override: Optional[float] = None) -> None:
         with self._lock:
             self._scene = dict(scene)
-            self._speed_override = speed_override
+            self._speed_override = scene_speed(scene, speed_override) if speed_override is not None else None
             self._state = ProceduralState()
-            self._start_ts = time.perf_counter()
+            self._elapsed = 0.0
+            self._last_ts = time.perf_counter()
             if self._running:
                 return
             self._running = True
@@ -404,9 +385,10 @@ class EffectRunner:
         with self._lock:
             self._scene = dict(scene)
 
-    def set_speed(self, speed: float) -> None:
+    def set_speed(self, speed: float) -> float:
         with self._lock:
-            self._speed_override = max(0.05, min(5.0, float(speed)))
+            self._speed_override = scene_speed(self._scene or {}, speed)
+            return self._speed_override
 
     def stop(self) -> None:
         with self._lock:
@@ -433,13 +415,16 @@ class EffectRunner:
                     if not self._running or self._scene is None:
                         break
                     scene = self._scene
-                    if self._speed_override is not None:
-                        scene = {**scene, "speed": self._speed_override}
-                    elapsed = now - self._start_ts
+                    speed = self._speed_override or scene_speed(scene, float(scene.get("speed", 1.0)))
+                    # Integrate speed only over the new interval to keep the current phase.
+                    self._elapsed += max(0.0, now - self._last_ts) * speed
+                    self._last_ts = max(now, self._last_ts)
+                    elapsed = self._elapsed
+                    scene = {**scene, "speed": 1.0}
                     st = self._state
 
                 if scene.get("type") == "generator":
-                    r_f, g_f, b_f = evaluate_generator_float(scene, elapsed, dt, st)
+                    r_f, g_f, b_f = evaluate_generator_float(scene, elapsed, dt * speed, st)
                 else:
                     r_f, g_f, b_f = evaluate_timeline_float(scene, elapsed)
 

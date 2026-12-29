@@ -741,6 +741,7 @@ class BleGattManager(private val context: Context) {
     @Suppress("DEPRECATION")
     private fun writerLoop() {
         var lastWriteMs = 0L
+        var lastWriteStartNs = 0L
         var lastRssiPollMs = 0L
         while (writerAlive) {
             if (priorityQueue.isEmpty() && pendingColor.get() == null) {
@@ -767,7 +768,7 @@ class BleGattManager(private val context: Context) {
 
             if (priorityQueue.isEmpty()) {
                 val minGap = maxOf(16L, 1000L / effectiveFps.coerceIn(20, 60))
-                val waitMs = minGap - (System.currentTimeMillis() - lastWriteMs)
+                val waitMs = minGap - (System.nanoTime() - lastWriteStartNs) / 1_000_000L
                 if (waitMs > 0L) {
                     try { Thread.sleep(waitMs) } catch (_: InterruptedException) {}
                 }
@@ -817,6 +818,7 @@ class BleGattManager(private val context: Context) {
                 val nowMs = System.currentTimeMillis()
                 val dur = (System.nanoTime() - t0) / 1_000_000.0
                 writeMs = Math.round(dur * 10.0) / 10.0
+                lastWriteStartNs = t0
                 lastWriteMs = nowMs
                 if (writeOk) {
                     consecutiveWriteErrors = 0

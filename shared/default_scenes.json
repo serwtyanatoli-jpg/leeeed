@@ -5,12 +5,13 @@
     "category": "Романтика",
     "description": "Глубокий чувственный рубин, тёмное бордо и тёплый алый бархат — идеальный свет для интимной атмосферы",
     "type": "timeline",
-    "speed": 0.75,
+    "speed": 0.7,
     "steps": [
-      { "color": "#8f0018", "duration": 4.2, "transition": "flow" },
-      { "color": "#d4002a", "duration": 3.8, "transition": "flow" },
-      { "color": "#5c001a", "duration": 4.0, "transition": "flow" },
-      { "color": "#b80d3a", "duration": 3.6, "transition": "flow" }
+      { "color": "#8c112e", "duration": 5, "transition": "smooth" },
+      { "color": "#b91b38", "duration": 3.8, "transition": "smooth" },
+      { "color": "#d73240", "duration": 4.6, "transition": "smooth" },
+      { "color": "#a51637", "duration": 6, "transition": "smooth" },
+      { "color": "#74122f", "duration": 5, "transition": "smooth" }
     ]
   },
   {
@@ -20,9 +21,9 @@
     "description": "Томные медленные волны граната, кармина и глубокой розы для вечера вдвоём",
     "type": "generator",
     "engine": "lava",
-    "speed": 0.65,
-    "intensity": 0.75,
-    "palette": ["#780018", "#d9043d", "#ff2a6d", "#4a0022"]
+    "speed": 0.6,
+    "intensity": 0.55,
+    "palette": ["#70112f", "#b71945", "#e84466", "#c62150", "#811136"]
   },
   {
     "id": "candle_date",
@@ -31,9 +32,9 @@
     "description": "Деликатное мерцание живой свечи в тёплых винно-янтарных тонах",
     "type": "generator",
     "engine": "candle",
-    "speed": 0.85,
-    "intensity": 0.45,
-    "palette": ["#ff5a1f", "#ff9e3d"]
+    "speed": 0.6,
+    "intensity": 0.32,
+    "palette": ["#e96126", "#ffaa51"]
   },
   {
     "id": "velvet_silk",
@@ -41,12 +42,14 @@
     "category": "Романтика",
     "description": "Нежное перетекание пурпура, спелой сливы и тёплой розы без резких вспышек",
     "type": "timeline",
-    "speed": 0.75,
+    "speed": 0.65,
     "steps": [
-      { "color": "#a80d4e", "duration": 4.0, "transition": "flow" },
-      { "color": "#580c5c", "duration": 3.8, "transition": "flow" },
-      { "color": "#e02f6b", "duration": 4.0, "transition": "flow" },
-      { "color": "#750d37", "duration": 3.8, "transition": "flow" }
+      { "color": "#9e2262", "duration": 4, "transition": "smooth" },
+      { "color": "#782568", "duration": 5, "transition": "smooth" },
+      { "color": "#632867", "duration": 4, "transition": "smooth" },
+      { "color": "#983572", "duration": 5, "transition": "smooth" },
+      { "color": "#d64e80", "duration": 3, "transition": "smooth" },
+      { "color": "#c33871", "duration": 5, "transition": "smooth" }
     ]
   },
   {
@@ -55,12 +58,13 @@
     "category": "Романтика",
     "description": "Приглушённый соблазнительный индиго и мягкая маджента для поздней ночи",
     "type": "timeline",
-    "speed": 0.7,
+    "speed": 0.6,
     "steps": [
-      { "color": "#26084d", "duration": 4.4, "transition": "flow" },
-      { "color": "#7a0948", "duration": 4.2, "transition": "flow" },
-      { "color": "#1a0d54", "duration": 4.4, "transition": "flow" },
-      { "color": "#b01256", "duration": 3.8, "transition": "flow" }
+      { "color": "#302066", "duration": 6, "transition": "smooth" },
+      { "color": "#49246b", "duration": 5, "transition": "smooth" },
+      { "color": "#792a69", "duration": 4, "transition": "smooth" },
+      { "color": "#9d3267", "duration": 4, "transition": "smooth" },
+      { "color": "#572064", "duration": 6, "transition": "smooth" }
     ]
   },
   {
@@ -69,12 +73,13 @@
     "category": "Романтика",
     "description": "Тёплый персик, пыльная роза и нежный коралл — мягкий романтичный фон",
     "type": "timeline",
-    "speed": 0.8,
+    "speed": 0.7,
     "steps": [
-      { "color": "#ff6b6b", "duration": 3.8, "transition": "flow" },
-      { "color": "#ff9e7d", "duration": 3.8, "transition": "flow" },
-      { "color": "#e84a7f", "duration": 3.8, "transition": "flow" },
-      { "color": "#ff85a2", "duration": 3.6, "transition": "flow" }
+      { "color": "#fd8469", "duration": 4, "transition": "smooth" },
+      { "color": "#ffa586", "duration": 5, "transition": "smooth" },
+      { "color": "#f78d87", "duration": 5, "transition": "smooth" },
+      { "color": "#e96b8b", "duration": 4, "transition": "smooth" },
+      { "color": "#f17783", "duration": 4, "transition": "smooth" }
     ]
   },
   {
@@ -83,11 +88,12 @@
     "category": "Быт и День",
     "description": "Чистый естественный дневной свет с мягким дыханием летнего солнца",
     "type": "timeline",
-    "speed": 0.6,
+    "speed": 0.5,
     "steps": [
-      { "color": "#fff4e0", "duration": 6.0, "transition": "flow" },
-      { "color": "#eef6ff", "duration": 6.0, "transition": "flow" },
-      { "color": "#fff0d1", "duration": 6.0, "transition": "flow" }
+      { "color": "#ffefd2", "duration": 12, "transition": "smooth" },
+      { "color": "#fff7e9", "duration": 14, "transition": "smooth" },
+      { "color": "#eff7ff", "duration": 12, "transition": "smooth" },
+      { "color": "#fff3dc", "duration": 10, "transition": "smooth" }
     ]
   },
   {
@@ -96,38 +102,41 @@
     "category": "Быт и День",
     "description": "Бодрящий тёплый рассвет, карамель и мягкий кремовый свет для лёгкого утра",
     "type": "timeline",
-    "speed": 0.75,
+    "speed": 0.7,
     "steps": [
-      { "color": "#ff9843", "duration": 4.5, "transition": "flow" },
-      { "color": "#ffd28a", "duration": 4.8, "transition": "flow" },
-      { "color": "#ffe8c2", "duration": 4.5, "transition": "flow" },
-      { "color": "#ffb25e", "duration": 4.2, "transition": "flow" }
+      { "color": "#e9974c", "duration": 4, "transition": "smooth" },
+      { "color": "#f5b56c", "duration": 5, "transition": "smooth" },
+      { "color": "#ffda99", "duration": 7, "transition": "smooth" },
+      { "color": "#ffe6bf", "duration": 5, "transition": "smooth" },
+      { "color": "#f9c686", "duration": 5, "transition": "smooth" }
     ]
   },
   {
     "id": "deep_focus",
     "name": "Глубокий фокус",
     "category": "Быт и День",
-    "description": "Свежий студийный нейтральный свет для работы за ПК и учёбы без усталости глаз",
+    "description": "Холодный белый постепенно становится нейтральным. Полный цикл занимает почти три минуты",
     "type": "timeline",
-    "speed": 0.55,
+    "speed": 0.45,
     "steps": [
-      { "color": "#dceeff", "duration": 6.5, "transition": "flow" },
-      { "color": "#f4f8ff", "duration": 6.5, "transition": "flow" },
-      { "color": "#cfe6ff", "duration": 6.0, "transition": "flow" }
+      { "color": "#dbeaff", "duration": 18, "transition": "smooth" },
+      { "color": "#e8f2ff", "duration": 18, "transition": "smooth" },
+      { "color": "#f3f8ff", "duration": 18, "transition": "smooth" },
+      { "color": "#e4efff", "duration": 18, "transition": "smooth" }
     ]
   },
   {
     "id": "reading_warm",
     "name": "Чтение книги",
     "category": "Быт и День",
-    "description": "Комфортный тёплый свет 2900K — мягкий, ровный и приятный для глаз",
+    "description": "Тёплый свет с медленным переходом от янтарного к кремовому",
     "type": "timeline",
     "speed": 0.5,
     "steps": [
-      { "color": "#ffc178", "duration": 7.0, "transition": "flow" },
-      { "color": "#ffd093", "duration": 7.0, "transition": "flow" },
-      { "color": "#ffb663", "duration": 6.5, "transition": "flow" }
+      { "color": "#ffc178", "duration": 12, "transition": "smooth" },
+      { "color": "#ffd093", "duration": 15, "transition": "smooth" },
+      { "color": "#ffc98a", "duration": 12, "transition": "smooth" },
+      { "color": "#ffba70", "duration": 11, "transition": "smooth" }
     ]
   },
   {
@@ -136,23 +145,25 @@
     "category": "Быт и День",
     "description": "Расслабляющий ламповый свет корицы и мёда после рабочего дня",
     "type": "timeline",
-    "speed": 0.7,
+    "speed": 0.6,
     "steps": [
-      { "color": "#ff852e", "duration": 4.6, "transition": "flow" },
-      { "color": "#ffad4f", "duration": 4.6, "transition": "flow" },
-      { "color": "#e66220", "duration": 4.2, "transition": "flow" }
+      { "color": "#ed772c", "duration": 6, "transition": "smooth" },
+      { "color": "#f4923e", "duration": 5, "transition": "smooth" },
+      { "color": "#ffb65d", "duration": 7, "transition": "smooth" },
+      { "color": "#ff9f48", "duration": 6, "transition": "smooth" },
+      { "color": "#e97a31", "duration": 5, "transition": "smooth" }
     ]
   },
   {
     "id": "sleep_prep",
     "name": "Подготовка ко сну",
     "category": "Быт и День",
-    "description": "Медленное медово-янтарное дыхание без синего спектра — помогает уснуть",
+    "description": "Янтарный свет медленно дышит и уходит в медные оттенки",
     "type": "generator",
     "engine": "breathe",
-    "speed": 0.75,
-    "intensity": 0.75,
-    "palette": ["#d95614", "#b83d0b"]
+    "speed": 0.65,
+    "intensity": 0.35,
+    "palette": ["#c06120", "#a34612", "#913514"]
   },
   {
     "id": "cinema_bias",
@@ -160,11 +171,12 @@
     "category": "Быт и День",
     "description": "Спокойная глубокая подсветка за экраном, повышающая контраст при просмотре кино",
     "type": "timeline",
-    "speed": 0.55,
+    "speed": 0.5,
     "steps": [
-      { "color": "#1a2847", "duration": 6.0, "transition": "flow" },
-      { "color": "#263659", "duration": 6.0, "transition": "flow" },
-      { "color": "#1c233d", "duration": 6.0, "transition": "flow" }
+      { "color": "#24324c", "duration": 12, "transition": "smooth" },
+      { "color": "#2c3b55", "duration": 14, "transition": "smooth" },
+      { "color": "#243352", "duration": 12, "transition": "smooth" },
+      { "color": "#202b49", "duration": 12, "transition": "smooth" }
     ]
   },
   {
@@ -174,75 +186,75 @@
     "description": "Загадочные переливы туманности Ориона: ультрафиолет, звёздный индиго и холодный циан",
     "type": "generator",
     "engine": "aurora",
-    "speed": 0.85,
-    "intensity": 0.85,
-    "palette": ["#18084d", "#5f0fff", "#00b7ff", "#9b11ff"]
+    "speed": 0.68,
+    "intensity": 0.65,
+    "palette": ["#261560", "#4c2b9b", "#7755d3", "#5087e9", "#259ec4", "#354ab0"]
   },
   {
     "id": "bioluminescence",
     "name": "Биолюминесценция",
     "category": "Необычные",
-    "description": "Светящийся ночной планктон: вспышки неонового циана и бирюзы из глубокой бездны",
+    "description": "По синей воде расходится бирюзовая волна, затем свет медленно возвращается в глубину",
     "type": "generator",
     "engine": "sparkle",
-    "speed": 0.95,
-    "intensity": 0.82,
-    "palette": ["#021438", "#043866", "#00ffd5"]
+    "speed": 0.72,
+    "intensity": 0.62,
+    "palette": ["#092758", "#0a5076", "#09777f", "#22ebc9"]
   },
   {
     "id": "liquid_plasma",
     "name": "Жидкая плазма",
     "category": "Необычные",
-    "description": "Гипнотический энергетический поток фуксии, электрического фиолета и горячего янтаря",
+    "description": "Фуксия растекается по фиолетовому фону, встречается с прохладной бирюзой и снова теплеет",
     "type": "generator",
     "engine": "lava",
-    "speed": 1.05,
-    "intensity": 0.9,
-    "palette": ["#ff007f", "#6e00ff", "#00e1ff", "#ff6200"]
+    "speed": 0.82,
+    "intensity": 0.68,
+    "palette": ["#ce3982", "#9143ce", "#574ed0", "#267eca", "#20c4c6", "#58a6d9", "#b458b3"]
   },
   {
     "id": "heartbeat_pulse",
     "name": "Пульс сердца",
     "category": "Необычные",
-    "description": "Реалистичный двойной сердечный ритм (тук-тук… пауза) в глубоком алом свете",
+    "description": "Два мягких алых импульса с долгой паузой между ними",
     "type": "generator",
     "engine": "heartbeat",
-    "speed": 1.0,
-    "intensity": 0.9,
-    "palette": ["#2b000b", "#ff0838"]
+    "speed": 0.65,
+    "intensity": 0.55,
+    "palette": ["#65152c", "#d83855"]
   },
   {
     "id": "neon_rain",
     "name": "Неоновый дождь",
     "category": "Необычные",
-    "description": "Ночной киберпанк-мегаполис под дождём: глубокий сапфир с редкими бликами фуксии",
+    "description": "Сапфировый фон переливается в фиолетовый. Время от времени проступает розовый отблеск",
     "type": "generator",
     "engine": "sparkle",
-    "speed": 1.05,
-    "intensity": 0.8,
-    "palette": ["#091342", "#172078", "#ff0088"]
+    "speed": 0.82,
+    "intensity": 0.58,
+    "palette": ["#192d70", "#304cb0", "#6530a0", "#fd488e"]
   },
   {
     "id": "enchanted_fireflies",
     "name": "Светлячки в лесу",
     "category": "Необычные",
-    "description": "Мистический ночной изумрудный лес с мягкими золотистыми огоньками светлячков",
+    "description": "В глубине леса медленно разгорается золотой огонёк и растворяется в зелени",
     "type": "generator",
     "engine": "sparkle",
-    "speed": 0.85,
-    "intensity": 0.78,
-    "palette": ["#05331d", "#0b6e3c", "#ffe066"]
+    "speed": 0.58,
+    "intensity": 0.68,
+    "palette": ["#103924", "#14613c", "#2b7043", "#ffca53"]
   },
   {
     "id": "storm",
     "name": "Гроза за окном",
     "category": "Необычные",
-    "description": "Тёмное грозовое небо со случайными реалистичными двойными вспышками молний",
+    "description": "За тёмными тучами ненадолго проступает холодное сияние далёкой грозы",
     "type": "generator",
     "engine": "storm",
-    "speed": 1.0,
-    "intensity": 0.85,
-    "palette": ["#071238", "#162d70", "#d6ecff"]
+    "speed": 0.64,
+    "intensity": 0.52,
+    "palette": ["#182c52", "#314d80", "#97b9e8"]
   },
   {
     "id": "aurora",
@@ -251,9 +263,9 @@
     "description": "Медленные полярные волны: изумруд, ледяная бирюза, индиго и ультрафиолет",
     "type": "generator",
     "engine": "aurora",
-    "speed": 1.0,
-    "intensity": 0.85,
-    "palette": ["#00ff9d", "#00ccff", "#3a42ff", "#9f00ff"]
+    "speed": 0.75,
+    "intensity": 0.72,
+    "palette": ["#0fb580", "#12bebb", "#278ade", "#4545cb", "#8144c1", "#3489b6"]
   },
   {
     "id": "lava_lamp",
@@ -262,9 +274,9 @@
     "description": "Гипнотическое жидкое переливание тёплой магмы, малины и янтаря",
     "type": "generator",
     "engine": "lava",
-    "speed": 0.9,
-    "intensity": 0.8,
-    "palette": ["#ff1e42", "#ff6a00", "#ff008c", "#7200ff"]
+    "speed": 0.72,
+    "intensity": 0.63,
+    "palette": ["#ec385a", "#fc752b", "#ffa239", "#ed4f56", "#cb297b", "#802ca2"]
   },
   {
     "id": "ocean_breeze",
@@ -273,20 +285,20 @@
     "description": "Глубокий прибой тропической бирюзы и ночного сапфира",
     "type": "generator",
     "engine": "ocean",
-    "speed": 0.9,
-    "intensity": 0.85,
-    "palette": ["#001f66", "#0066cc", "#00c8ff", "#2bf2d4"]
+    "speed": 0.66,
+    "intensity": 0.62,
+    "palette": ["#103976", "#165aad", "#168db9", "#25c9ca", "#37d7ac", "#129cbd"]
   },
   {
     "id": "fireplace",
     "name": "Уютный камин",
     "category": "Атмосфера",
-    "description": "Живое органическое дрожание тёплого пламени и тлеющих углей",
+    "description": "Угли медленно разгораются, а на их фоне мягко колышется янтарное пламя",
     "type": "generator",
     "engine": "fire",
-    "speed": 1.0,
-    "intensity": 0.75,
-    "palette": ["#ff2800", "#ff6200", "#ffb020"]
+    "speed": 0.72,
+    "intensity": 0.53,
+    "palette": ["#bb350e", "#e75514", "#ff7823", "#ffb441"]
   },
   {
     "id": "sunset_ocean",
@@ -294,12 +306,16 @@
     "category": "Атмосфера",
     "description": "Шёлковый переход от тёплого кораллового к закатному пурпуру",
     "type": "timeline",
-    "speed": 1.0,
+    "speed": 0.75,
     "steps": [
-      { "color": "#ff5226", "duration": 3.4, "transition": "flow" },
-      { "color": "#ff1e62", "duration": 3.0, "transition": "flow" },
-      { "color": "#6a11cb", "duration": 3.4, "transition": "flow" },
-      { "color": "#1a2a80", "duration": 3.2, "transition": "flow" }
+      { "color": "#fc713a", "duration": 4, "transition": "smooth" },
+      { "color": "#f85252", "duration": 3, "transition": "smooth" },
+      { "color": "#e83c79", "duration": 4, "transition": "smooth" },
+      { "color": "#9c43b6", "duration": 5, "transition": "smooth" },
+      { "color": "#4542a9", "duration": 6, "transition": "smooth" },
+      { "color": "#2c407e", "duration": 5, "transition": "smooth" },
+      { "color": "#673d91", "duration": 4, "transition": "smooth" },
+      { "color": "#b94775", "duration": 4, "transition": "smooth" }
     ]
   },
   {
@@ -309,20 +325,20 @@
     "description": "Спокойный ритм дыхания 4–4 секунды в глубоком фиолетово-синем цвете",
     "type": "generator",
     "engine": "breathe",
-    "speed": 1.0,
-    "intensity": 0.85,
-    "palette": ["#4d2dff", "#00aaff"]
+    "speed": 1,
+    "intensity": 0.52,
+    "palette": ["#6047ca", "#3464cf", "#1597cd"]
   },
   {
     "id": "rainbow_silk",
     "name": "Шёлковая радуга",
     "category": "Атмосфера",
-    "description": "Непрерывный 360° цветовой спектр на 50 FPS без ступенек",
+    "description": "Полный круг от красного через зелёный и синий к пурпурному за 25 секунд",
     "type": "generator",
     "engine": "rainbow",
-    "speed": 0.8,
-    "intensity": 1.0,
-    "palette": ["#ff0000", "#00ff00", "#0000ff"]
+    "speed": 0.62,
+    "intensity": 0.85,
+    "palette": ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff"]
   },
   {
     "id": "new_year_gradient",
@@ -330,13 +346,15 @@
     "category": "Праздник",
     "description": "Шёлковое перетекание алого, индиго и морозного синего без остановок",
     "type": "timeline",
-    "speed": 1.0,
+    "speed": 0.78,
     "steps": [
-      { "color": "#ff0026", "duration": 2.8, "transition": "flow" },
-      { "color": "#8c00ff", "duration": 1.8, "transition": "flow" },
-      { "color": "#0044ff", "duration": 2.8, "transition": "flow" },
-      { "color": "#00c3ff", "duration": 1.6, "transition": "flow" },
-      { "color": "#6f00ff", "duration": 1.6, "transition": "flow" }
+      { "color": "#f4374a", "duration": 3, "transition": "smooth" },
+      { "color": "#b02aa8", "duration": 3, "transition": "smooth" },
+      { "color": "#5334ce", "duration": 4, "transition": "smooth" },
+      { "color": "#2364d3", "duration": 4, "transition": "smooth" },
+      { "color": "#16aed1", "duration": 4, "transition": "smooth" },
+      { "color": "#5444cd", "duration": 3, "transition": "smooth" },
+      { "color": "#b33ca3", "duration": 3, "transition": "smooth" }
     ]
   },
   {
@@ -345,12 +363,12 @@
     "category": "Праздник",
     "description": "Чистая праздничная смена красного и глубокого синего с мягким переходом",
     "type": "timeline",
-    "speed": 1.0,
+    "speed": 0.85,
     "steps": [
-      { "color": "#ff0a20", "duration": 1.8, "transition": "step" },
-      { "color": "#ff0a20", "duration": 0.9, "transition": "smooth" },
-      { "color": "#0048ff", "duration": 1.8, "transition": "step" },
-      { "color": "#0048ff", "duration": 0.9, "transition": "smooth" }
+      { "color": "#e62e3d", "duration": 2, "transition": "smooth" },
+      { "color": "#e62e3d", "duration": 3, "transition": "smooth" },
+      { "color": "#284ad9", "duration": 2, "transition": "smooth" },
+      { "color": "#284ad9", "duration": 3, "transition": "smooth" }
     ]
   },
   {
@@ -359,16 +377,17 @@
     "category": "Праздник",
     "description": "Морозная синяя ночь незаметно перетекает в пурпур и тёплое золотое утро",
     "type": "timeline",
-    "speed": 1.0,
+    "speed": 0.72,
     "steps": [
-      { "color": "#071854", "duration": 3.5, "transition": "flow" },
-      { "color": "#2f1b88", "duration": 3.0, "transition": "flow" },
-      { "color": "#9c1e6e", "duration": 3.0, "transition": "flow" },
-      { "color": "#ee4f35", "duration": 3.0, "transition": "flow" },
-      { "color": "#ffa22e", "duration": 3.5, "transition": "flow" },
-      { "color": "#ffe3a4", "duration": 4.0, "transition": "flow" },
-      { "color": "#ffb25c", "duration": 2.5, "transition": "flow" },
-      { "color": "#3d1b74", "duration": 3.0, "transition": "flow" }
+      { "color": "#162a67", "duration": 5, "transition": "smooth" },
+      { "color": "#42348c", "duration": 5, "transition": "smooth" },
+      { "color": "#922e70", "duration": 4, "transition": "smooth" },
+      { "color": "#dc5545", "duration": 4, "transition": "smooth" },
+      { "color": "#ff9447", "duration": 5, "transition": "smooth" },
+      { "color": "#ffdf9a", "duration": 6, "transition": "smooth" },
+      { "color": "#f8ae63", "duration": 4, "transition": "smooth" },
+      { "color": "#aa526e", "duration": 5, "transition": "smooth" },
+      { "color": "#513f84", "duration": 5, "transition": "smooth" }
     ]
   },
   {
@@ -377,40 +396,167 @@
     "category": "Праздник",
     "description": "Классическая новогодняя палитра: рубин, изумруд, золото и сапфир",
     "type": "timeline",
-    "speed": 1.0,
+    "speed": 0.85,
     "steps": [
-      { "color": "#ff1424", "duration": 1.5, "transition": "flow" },
-      { "color": "#00df52", "duration": 1.5, "transition": "flow" },
-      { "color": "#ffae00", "duration": 1.5, "transition": "flow" },
-      { "color": "#0059ff", "duration": 1.5, "transition": "flow" },
-      { "color": "#ff1fa9", "duration": 1.3, "transition": "flow" }
+      { "color": "#e6383a", "duration": 3, "transition": "smooth" },
+      { "color": "#f49d25", "duration": 3, "transition": "smooth" },
+      { "color": "#29af58", "duration": 3.5, "transition": "smooth" },
+      { "color": "#148e9a", "duration": 3, "transition": "smooth" },
+      { "color": "#2b5bc7", "duration": 3, "transition": "smooth" },
+      { "color": "#963fae", "duration": 3, "transition": "smooth" }
     ]
   },
   {
     "id": "winter_sparkle",
     "name": "Зимнее мерцание",
     "category": "Праздник",
-    "description": "Ледяной голубой фон с нежными искрами снега и серебра",
+    "description": "На голубом фоне медленно появляется и тает серебристый отблеск",
     "type": "generator",
     "engine": "sparkle",
-    "speed": 1.0,
-    "intensity": 0.72,
-    "palette": ["#0a3cff", "#00c8ff", "#d9f4ff"]
+    "speed": 0.64,
+    "intensity": 0.54,
+    "palette": ["#2856ae", "#318cd0", "#64badb", "#e3f6ff"]
   },
   {
     "id": "party_pulse",
     "name": "Вечеринка / Диско",
     "category": "Праздник",
-    "description": "Энергичная смена ярких клубных цветов в такт празднику",
+    "description": "Клубные цвета сменяют друг друга по кругу с короткими плавными переходами",
     "type": "timeline",
-    "speed": 1.3,
+    "speed": 1,
     "steps": [
-      { "color": "#ff003c", "duration": 0.5, "transition": "step" },
-      { "color": "#0066ff", "duration": 0.5, "transition": "step" },
-      { "color": "#00ff66", "duration": 0.5, "transition": "step" },
-      { "color": "#ffae00", "duration": 0.5, "transition": "step" },
-      { "color": "#cc00ff", "duration": 0.5, "transition": "step" },
-      { "color": "#00f0ff", "duration": 0.5, "transition": "step" }
+      { "color": "#f33369", "duration": 1.6, "transition": "smooth" },
+      { "color": "#f68438", "duration": 1.8, "transition": "smooth" },
+      { "color": "#f7c035", "duration": 1.5, "transition": "smooth" },
+      { "color": "#36ca88", "duration": 2, "transition": "smooth" },
+      { "color": "#1ebddd", "duration": 1.6, "transition": "smooth" },
+      { "color": "#3e62ee", "duration": 1.8, "transition": "smooth" },
+      { "color": "#903de5", "duration": 1.6, "transition": "smooth" },
+      { "color": "#e835bc", "duration": 1.8, "transition": "smooth" }
     ]
+  },
+  {
+    "id": "tea_garden",
+    "name": "Чайный сад",
+    "category": "Быт и День",
+    "description": "Мятная зелень светлеет до цвета чайной розы, затем возвращается к шалфею",
+    "type": "timeline",
+    "speed": 1,
+    "steps": [
+      { "color": "#76ad87", "duration": 6, "transition": "smooth" },
+      { "color": "#a4c98f", "duration": 7, "transition": "smooth" },
+      { "color": "#e9d495", "duration": 5, "transition": "smooth" },
+      { "color": "#f3b1a2", "duration": 6, "transition": "smooth" },
+      { "color": "#e1c4a4", "duration": 7, "transition": "smooth" },
+      { "color": "#93bb97", "duration": 7, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "kyoto_lanterns",
+    "name": "Фонарики Киото",
+    "category": "Романтика",
+    "description": "За тёмной сливой проступают красные бумажные фонарики. В центре каждого разгорается золотой свет",
+    "type": "timeline",
+    "speed": 1,
+    "steps": [
+      { "color": "#572353", "duration": 5, "transition": "smooth" },
+      { "color": "#94234b", "duration": 4, "transition": "smooth" },
+      { "color": "#d23e39", "duration": 5, "transition": "smooth" },
+      { "color": "#f48b39", "duration": 3, "transition": "smooth" },
+      { "color": "#ffc76b", "duration": 4, "transition": "smooth" },
+      { "color": "#e76f32", "duration": 4, "transition": "smooth" },
+      { "color": "#b52c40", "duration": 4, "transition": "smooth" },
+      { "color": "#7e2751", "duration": 6, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "reef",
+    "name": "Коралловый риф",
+    "category": "Атмосфера",
+    "description": "Волна проходит над кораллами, оставляя на бирюзовой воде персиковый отсвет",
+    "type": "timeline",
+    "speed": 1,
+    "steps": [
+      { "color": "#185797", "duration": 5, "transition": "smooth" },
+      { "color": "#198bc5", "duration": 4, "transition": "smooth" },
+      { "color": "#24cfba", "duration": 5, "transition": "smooth" },
+      { "color": "#7dd49d", "duration": 4, "transition": "smooth" },
+      { "color": "#f7b278", "duration": 4, "transition": "smooth" },
+      { "color": "#f36f76", "duration": 5, "transition": "smooth" },
+      { "color": "#a7549e", "duration": 4, "transition": "smooth" },
+      { "color": "#5251bc", "duration": 5, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "violet_haze",
+    "name": "Лавандовый туман",
+    "category": "Атмосфера",
+    "description": "Сиреневый, голубой и розовый сменяют друг друга на выдохе",
+    "type": "generator",
+    "engine": "breathe",
+    "speed": 1,
+    "intensity": 0.38,
+    "palette": ["#a080d4", "#709ee0", "#d48bc7"]
+  },
+  {
+    "id": "copper_sky",
+    "name": "Медное небо",
+    "category": "Необычные",
+    "description": "Медь, окисленная бирюза и сине-зелёная патина переливаются в медленном потоке",
+    "type": "generator",
+    "engine": "lava",
+    "speed": 1,
+    "intensity": 0.52,
+    "palette": ["#874425", "#e6833d", "#f1b668", "#7ec192", "#248f8b", "#26567a", "#7a5058"]
+  },
+  {
+    "id": "midnight_train",
+    "name": "Ночной поезд",
+    "category": "Необычные",
+    "description": "За окном вагона тянется синяя ночь. Ненадолго появляется тёплый свет станции",
+    "type": "timeline",
+    "speed": 1,
+    "steps": [
+      { "color": "#242955", "duration": 8, "transition": "smooth" },
+      { "color": "#203e76", "duration": 7, "transition": "smooth" },
+      { "color": "#326888", "duration": 5, "transition": "smooth" },
+      { "color": "#56959c", "duration": 3, "transition": "smooth" },
+      { "color": "#f9ac55", "duration": 3, "transition": "smooth" },
+      { "color": "#e87748", "duration": 4, "transition": "smooth" },
+      { "color": "#883d67", "duration": 6, "transition": "smooth" },
+      { "color": "#45315d", "duration": 7, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "prism",
+    "name": "Свет сквозь призму",
+    "category": "Праздник",
+    "description": "Холодный белый луч распадается на спектр и вновь собирается в белый",
+    "type": "timeline",
+    "speed": 1,
+    "steps": [
+      { "color": "#e4e6ff", "duration": 3, "transition": "smooth" },
+      { "color": "#9dbdfd", "duration": 3, "transition": "smooth" },
+      { "color": "#5783f2", "duration": 3, "transition": "smooth" },
+      { "color": "#7050cb", "duration": 3, "transition": "smooth" },
+      { "color": "#c455bf", "duration": 3, "transition": "smooth" },
+      { "color": "#ec6388", "duration": 3, "transition": "smooth" },
+      { "color": "#f99354", "duration": 3, "transition": "smooth" },
+      { "color": "#ffc76c", "duration": 3, "transition": "smooth" },
+      { "color": "#cce7a1", "duration": 3, "transition": "smooth" },
+      { "color": "#6cdcc7", "duration": 3, "transition": "smooth" },
+      { "color": "#90d4f1", "duration": 4, "transition": "smooth" }
+    ]
+  },
+  {
+    "id": "moonlit_lake",
+    "name": "Лунная дорожка",
+    "category": "Атмосфера",
+    "description": "Серебристая лунная дорожка тихо качается на воде между индиго и сине-зелёным",
+    "type": "generator",
+    "engine": "sparkle",
+    "speed": 0.55,
+    "intensity": 0.52,
+    "palette": ["#24326c", "#2c5174", "#277787", "#b7e2ed"]
   }
 ]

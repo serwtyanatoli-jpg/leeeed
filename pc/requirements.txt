@@ -18,6 +18,8 @@ paho-mqtt>=2.0.0
 
 # Windows Bluetooth Radio Soft-Reset API
 winrt-Windows.Devices.Radios>=3.0.0; sys_platform == "win32"
+winrt-Windows.Media.Control>=4.0.0; sys_platform == "win32"
+winrt-Windows.Media>=4.0.0; sys_platform == "win32"
 
 # Optional: standalone EXE packaging
 # pyinstaller>=6.10.0

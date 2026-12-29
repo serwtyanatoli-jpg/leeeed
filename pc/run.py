@@ -34,6 +34,7 @@ class _JsBridge:
     """Flat method-only proxy so pywebview doesn't recursively inspect threads/locks/numpy objects."""
 
     def __init__(self, controller: LuminaController) -> None:
+        self.yandex_music = controller.yandex_music  # Local WebView only.
         for name in ALLOWED_METHODS:
             fn = getattr(controller, name, None)
             if callable(fn):

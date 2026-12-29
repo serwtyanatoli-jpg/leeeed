@@ -39,6 +39,7 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
   --hidden-import "winrt.windows.devices.bluetooth.genericattributeprofile" `
   --hidden-import "winrt.windows.devices.radios" `
   --collect-submodules "winrt.windows.devices.radios" `
+  --hidden-import "winrt.windows.media.control" `
   --hidden-import "pyaudiowpatch" `
   --hidden-import "paho.mqtt.client" `
   --hidden-import "pystray._win32" `

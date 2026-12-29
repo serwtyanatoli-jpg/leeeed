@@ -49,15 +49,46 @@ def test_calibration():
 def test_all_default_scenes():
     scenes_path = Path(__file__).resolve().parents[2] / "shared" / "default_scenes.json"
     scenes = json.loads(scenes_path.read_text(encoding="utf-8"))
-    assert len(scenes) >= 12
-    st = ProceduralState()
+    assert len(scenes) >= 41
+    assert len({scene["id"] for scene in scenes}) == len(scenes)
     for sc in scenes:
+        st = ProceduralState()
         for t in (0.0, 0.5, 2.3, 7.8, 15.1):
             if sc["type"] == "generator":
                 r, g, b = evaluate_generator(sc, t, 0.04, st)
             else:
                 r, g, b = evaluate_timeline(sc, t)
             assert 0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255, (sc["id"], r, g, b)
+
+
+def test_scene_continuity_and_upgrade():
+    from tempfile import TemporaryDirectory
+    from lumina.storage import Storage, _load_default_scenes
+
+    scenes = _load_default_scenes()
+    for scene in scenes:
+        state = ProceduralState()
+        previous = None
+        for frame in range(1500):
+            elapsed = frame / 25
+            if scene["type"] == "generator":
+                color = evaluate_generator(scene, elapsed, 0.04, state)
+            else:
+                color = evaluate_timeline(scene, elapsed)
+            if previous is not None:
+                assert max(abs(a - b) for a, b in zip(previous, color)) <= 20, scene["id"]
+            previous = color
+
+    custom = {"id": "imported", "name": "Моя"}
+    edited = {**scenes[0], "description": "3 цветовых узлов", "speed": 0.2}
+    obsolete = {**scenes[1], "speed": 4.0}
+    with TemporaryDirectory() as root, patch("lumina.storage._config_dir", return_value=Path(root)):
+        config = {"config_version": 4, "scenes": [custom, edited, obsolete]}
+        (Path(root) / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        store = Storage()
+        assert store.get_scenes() == [custom, edited, *scenes[1:]]
+        store.save()
+        assert Storage().get_scenes() == store.get_scenes()
 
 
 def test_kelvin_circadian_sunrise():
@@ -716,6 +747,7 @@ if __name__ == "__main__":
     test_protocol_packets()
     test_calibration()
     test_all_default_scenes()
+    test_scene_continuity_and_upgrade()
     test_kelvin_circadian_sunrise()
     test_multi_protocol_and_winrt_meta()
     test_audio_dsp_12_modes_and_kick_snare()

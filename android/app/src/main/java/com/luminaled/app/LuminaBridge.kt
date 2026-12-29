@@ -22,6 +22,16 @@ class LuminaBridge(
 
     @JavascriptInterface fun get_full_state(): String = ctrl.getFullStateJson().toString()
     @JavascriptInterface fun get_live_tick(): String = ctrl.getLiveTickJson().toString()
+    @JavascriptInterface fun yandex_music(request: String): String =
+        ctrl.audio.yandexRequest(JSONObject(request)).toString()
+
+    @JavascriptInterface fun music_access() {
+        activity.runOnUiThread {
+            runCatching {
+                activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+    }
 
     @JavascriptInterface
     fun scan_devices(showAll: Boolean): String {

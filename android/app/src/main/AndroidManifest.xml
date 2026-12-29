@@ -60,6 +60,17 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <service
+            android:name=".MusicAccessService"
+            android:label="leeeed · Яндекс Музыка"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="" />
+        </service>
+
         <!-- Android Quick Settings Tile (Notification Shade Toggle) -->
         <service
             android:name=".LeeeedTileService"

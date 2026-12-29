@@ -11,8 +11,8 @@ android {
         applicationId = "com.luminaled.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "4.5.1"
+        versionCode = 10
+        versionName = "4.6.0"
     }
 
     buildFeatures {

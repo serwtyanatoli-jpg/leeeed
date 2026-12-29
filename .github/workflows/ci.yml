@@ -33,6 +33,7 @@ jobs:
       - name: Run core unit tests (protocol, DSP, calibration, scenes, Yandex API)
         run: |
           python pc/tests/test_core.py
+          python pc/tests/test_yandex_music.py
           python pc/tests/test_updates.py
 
       - name: Check Web UI JS syntax & Android asset parity

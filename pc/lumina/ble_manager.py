@@ -575,6 +575,7 @@ class BleManager:
         self._rssi_fps_cap: int = 50
         self._min_interval: float = 1.0 / 50.0
         self._last_write_ts: float = 0.0
+        self._last_write_start: float = 0.0
         self._last_throttle_ts: float = 0.0
         self._packets_sent: int = 0
         self._packets_skipped: int = 0
@@ -1470,7 +1471,7 @@ class BleManager:
                         self._consecutive_gatt_deadlocks = 0
                         self.gatt_deadlock = False
                         now_perf = time.perf_counter()
-                        self._last_write_ts = now_perf
+                        self._last_write_ts = self._last_write_start = now_perf
                         self._last_throttle_ts = now_perf
                         self._recent_durs_ms.clear()
                         self._recent_writes.clear()
@@ -1898,7 +1899,8 @@ class BleManager:
                 # Pace BEFORE popping pending color so we always send the freshest frame!
                 if self._cmd_queue.empty():
                     now = time.perf_counter()
-                    wait_s = self._min_interval - (now - self._last_write_ts)
+                    # GATT time counts toward the frame interval. Keep idle timing based on completion.
+                    wait_s = self._min_interval - (now - self._last_write_start)
                     if wait_s > 0.0005:
                         await asyncio.sleep(wait_s)
 
@@ -1936,6 +1938,7 @@ class BleManager:
                     )
                     t1 = time.perf_counter()
                     dur_ms = (t1 - t0) * 1000.0
+                    self._last_write_start = t0
                     self._last_write_ts = t1
                     if is_color:
                         self._last_sent_color = pkt

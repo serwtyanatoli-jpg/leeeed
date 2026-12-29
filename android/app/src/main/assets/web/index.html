@@ -540,6 +540,35 @@
               </div>
             </div>
 
+            <section id="ym" class="hidden" aria-label="Яндекс Музыка">
+              <div class="ym-main">
+                <div class="ym-art">
+                  <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 13v6m6-11v16m6-21v26m6-19v12m6-8v4"/>
+                  </svg>
+                  <img id="ym-cover" class="hidden" alt="Обложка трека">
+                </div>
+                <div class="ym-copy">
+                  <div class="ym-label">Яндекс Музыка <span id="ym-bpm"></span></div>
+                  <strong class="truncate" id="ym-title">Smart Music</strong>
+                  <div class="truncate" id="ym-artist"></div>
+                </div>
+                <select id="ym-mode" aria-label="Режим Яндекс Музыки">
+                  <option value="off">Выкл.</option>
+                  <option value="colors">Цвета обложки</option>
+                  <option value="auto">Автоматический</option>
+                </select>
+              </div>
+              <div class="ym-details">
+                <div id="ym-colors" class="hidden" aria-label="Бас, средние и высокие частоты"><i></i><i></i><i></i></div>
+                <span id="ym-info" role="status"></span>
+                <button class="btn-secondary btn-xs hidden" id="ym-access">Открыть настройки</button>
+              </div>
+              <label id="ym-pin-row" class="hidden">Стиль для этого трека
+                <select id="ym-pin"><option value="">Подбирать автоматически</option></select>
+              </label>
+            </section>
+
             <!-- 16-Band Pro Spectrum with Peak-Hold Caps -->
             <div class="spectrum-stage">
               <div class="spectrum-toolbar">

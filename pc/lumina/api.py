@@ -16,7 +16,7 @@ from typing import Callable, List, Optional, Tuple
 from . import protocol
 from .alice_bridge import AliceBridge
 from .ambilight import AmbilightEngine, pick_pixel_under_cursor
-from .audio_sync import AudioSyncEngine
+from .audio_sync import AUDIO_REACTION_MODES, AudioSyncEngine
 from .ble_manager import BleManager
 from .circadian import AutomationManager, compute_circadian_rgb, get_circadian_curve_points
 from .music_studio import MAC, MusicStudio
@@ -38,6 +38,7 @@ from .effects import (
     lerp_oklab_rgbf,
     rgb_to_hex,
     rgbf_to_rgb,
+    scene_speed,
 )
 from .storage import Storage, get_config_dir, get_log_path, get_windows_autostart, set_windows_autostart
 from .wifi_server import WifiRemoteServer
@@ -191,6 +192,13 @@ class LuminaController:
 
         self.ambilight.configure(**self.storage.data.get("ambilight", {}))
         self.audio.configure(**self.storage.data.get("audio", {}))
+        ym = self.audio.yandex
+        saved = self.storage.data.get("yandex_music", {})
+        if isinstance(saved, dict):
+            if saved.get("mode") in ("colors", "auto"):
+                ym.mode = saved["mode"]
+            if isinstance(saved.get("pins"), dict):
+                ym.pins = {k: v for k, v in saved["pins"].items() if v in AUDIO_REACTION_MODES}
         self.pc_monitor.configure(**self.storage.data.get("pc_monitor", {}))
         self.reactive.configure(**self.storage.data.get("reactive", {}))
         self.weather.configure(**self.storage.data.get("weather", {}))
@@ -869,7 +877,7 @@ class LuminaController:
         self.power = True
         self.mode = "scene"
         self.active_scene_id = scene_id
-        self.active_scene_speed = float(target.get("speed", 1.0))
+        self.active_scene_speed = scene_speed(target, float(target.get("speed", 1.0)))
         self.effects.start(target, speed_override=self.active_scene_speed)
         return self.get_live_tick()
 
@@ -880,7 +888,7 @@ class LuminaController:
         self.power = True
         self.mode = "scene"
         self.active_scene_id = "__preview__"
-        self.active_scene_speed = float(scene.get("speed", 1.0))
+        self.active_scene_speed = scene_speed(scene, float(scene.get("speed", 1.0)))
         self.effects.start(scene, speed_override=self.active_scene_speed)
         return self.get_live_tick()
 
@@ -917,8 +925,7 @@ class LuminaController:
         return clean
 
     def set_scene_speed(self, speed: float) -> dict:
-        self.active_scene_speed = max(0.1, min(4.0, float(speed)))
-        self.effects.set_speed(self.active_scene_speed)
+        self.active_scene_speed = self.effects.set_speed(max(0.1, min(4.0, float(speed))))
         return {"speed": self.active_scene_speed}
 
     def save_scene(self, scene: dict) -> List[dict]:
@@ -1023,6 +1030,23 @@ class LuminaController:
         if self.mode == "audio" and self.audio.is_running():
             return self.set_solid_color(rgb_to_hex(*self.solid_rgb))
         return self.start_audio()
+
+    def yandex_music(self, request: dict) -> dict:
+        # Local bridge only. Track information never enters Wi-Fi state or telemetry.
+        ym = self.audio.yandex
+        if request.get("mode") in ("off", "colors", "auto"):
+            ym.configure(request["mode"], self.audio.is_running())
+        elif request.get("key") and request["key"] == ym.track.get("key") and "pin" in request:
+            pin = request["pin"]
+            if pin in AUDIO_REACTION_MODES:
+                ym.pins[request["key"]] = pin
+            elif pin == "":
+                ym.pins.pop(request["key"], None)
+        else:
+            return ym.status(request.get("known"))
+        self.storage.data["yandex_music"] = {"mode": ym.mode, "pins": ym.pins.copy()}
+        self.storage.save_debounced()
+        return ym.status(request.get("known"))
 
     def configure_audio(self, cfg: dict) -> dict:
         was_running = self.audio.is_running()

@@ -190,31 +190,40 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
     @Volatile private var scene: JSONObject? = null
     @Volatile private var speedOverride: Double? = null
     private var thread: Thread? = null
-    private var startNs: Long = 0L
+    private var lastFrameNs = 0L
+    private var elapsed = 0.0
 
     private var fireLevel = 0.65
     private var fireTarget = 0.7
     private var fireNext = 0.0
-    private var stormFlash = 0.0
-    private var stormNext = 1.5
-    private var sparkleVal = 0.0
-    private var sparkleNext = 0.4
 
     @Synchronized
     fun start(sceneJson: JSONObject, speed: Double? = null) {
         scene = JSONObject(sceneJson.toString())
-        speedOverride = speed
-        startNs = System.nanoTime()
+        speedOverride = speed?.let { sceneSpeed(sceneJson, it) }
+        lastFrameNs = System.nanoTime()
+        elapsed = 0.0
         fireLevel = 0.65; fireTarget = 0.7; fireNext = 0.0
-        stormFlash = 0.0; stormNext = 1.5
-        sparkleVal = 0.0; sparkleNext = 0.4
         if (running) return
         running = true
         thread = Thread({ loop() }, "LeeeedEffects50").apply { isDaemon = true; start() }
     }
 
     @Synchronized fun updateScene(sceneJson: JSONObject) { scene = JSONObject(sceneJson.toString()) }
-    fun setSpeed(speed: Double) { speedOverride = speed.coerceIn(0.05, 5.0) }
+    @Synchronized
+    fun setSpeed(speed: Double): Double {
+        val limited = sceneSpeed(scene, speed)
+        speedOverride = limited
+        return limited
+    }
+
+    fun sceneSpeed(sc: JSONObject?, speed: Double): Double {
+        val limit = when (sc?.optString("engine")) {
+            "sparkle", "storm", "heartbeat", "fire", "candle" -> 1.25
+            else -> 5.0
+        }
+        return speed.coerceIn(0.05, limit)
+    }
 
     @Synchronized
     fun stop() {
@@ -232,12 +241,16 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
             val nowNs = System.nanoTime()
             val dt = ((nowNs - lastNs) / 1e9).coerceIn(0.001, 0.2)
             lastNs = nowNs
-            val sc = scene ?: break
-            val elapsed = (nowNs - startNs) / 1e9
-            val (r, g, b) = if (sc.optString("type") == "generator") {
-                evalGenerator(sc, elapsed, dt)
-            } else {
-                evalTimeline(sc, elapsed)
+            val (r, g, b) = synchronized(this) {
+                val sc = scene ?: return
+                val speed = speedOverride ?: sceneSpeed(sc, sc.optDouble("speed", 1.0))
+                elapsed += max(0L, nowNs - lastFrameNs) / 1e9 * speed
+                lastFrameNs = max(nowNs, lastFrameNs)
+                if (sc.optString("type") == "generator") {
+                    evalGenerator(sc, elapsed, dt * speed)
+                } else {
+                    evalTimeline(sc, elapsed)
+                }
             }
             try { onRgbf(r, g, b) } catch (_: Exception) {}
 
@@ -256,8 +269,7 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
         if (n == 0) return Triple(1.0, 1.0, 1.0)
         if (n == 1) return ColorMath.hexToRgbf(steps.getJSONObject(0).optString("color", "#ffffff"))
 
-        val spd = max(0.05, speedOverride ?: sc.optDouble("speed", 1.0))
-        val durs = DoubleArray(n) { i -> max(0.08, steps.getJSONObject(i).optDouble("duration", 1.5)) / spd }
+        val durs = DoubleArray(n) { i -> max(0.08, steps.getJSONObject(i).optDouble("duration", 1.5)) }
         val total = durs.sum()
         val t = elapsed % total
 
@@ -298,7 +310,6 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
 
     private fun evalGenerator(sc: JSONObject, elapsed: Double, dt: Double): Triple<Double, Double, Double> {
         val engine = sc.optString("engine", "rainbow")
-        val spd = max(0.05, speedOverride ?: sc.optDouble("speed", 1.0))
         val intensity = sc.optDouble("intensity", 0.8).coerceIn(0.05, 1.0)
         val palArr = sc.optJSONArray("palette")
         val palette = mutableListOf<Triple<Double, Double, Double>>()
@@ -308,7 +319,7 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
         if (palette.isEmpty()) {
             palette.add(Triple(1.0, 0.0, 0.15)); palette.add(Triple(0.0, 0.28, 1.0))
         }
-        val t = elapsed * spd
+        val t = elapsed
 
         return when (engine) {
             "rainbow" -> ColorMath.hsvToRgbf((t * 0.065) % 1.0, 0.92 * intensity + 0.08, 1.0)
@@ -334,55 +345,43 @@ class EffectsEngine(private val onRgbf: (Double, Double, Double) -> Unit) {
             }
             "fire" -> {
                 if (elapsed >= fireNext) {
-                    fireTarget = Random.nextDouble(0.36, 1.0)
-                    fireNext = elapsed + Random.nextDouble(0.06, 0.24) / spd
+                    fireTarget = Random.nextDouble(0.35, 0.85)
+                    fireNext = elapsed + Random.nextDouble(0.6, 1.5)
                 }
-                fireLevel += (fireTarget - fireLevel) * min(1.0, dt * 10.0 * spd)
-                val fl = (fireLevel + 0.07 * sin(t * 11.0) * intensity).coerceIn(0.20, 1.0)
-                val c = ColorMath.samplePaletteRgbf(palette, (fl * 0.9).coerceIn(0.0, 0.999))
-                val k = ColorMath.lerp(0.55, 1.0, fl)
+                fireLevel += (fireTarget - fireLevel) * min(1.0, dt * 1.8)
+                val flicker = 0.55 + intensity * (fireLevel - 0.55 + 0.04 * sin(t * 3.2))
+                val c = ColorMath.samplePaletteRgbf(palette, flicker * 0.85)
+                val k = ColorMath.lerp(0.7, 1.0, flicker)
                 Triple(c.first * k, c.second * k, c.third * k)
             }
             "candle" -> {
-                val wave = 0.55 * sin(t * 2.9) + 0.30 * sin(t * 6.8 + 1.1) + 0.15 * sin(t * 14.3 + 2.3)
-                val k = (0.84 + 0.16 * wave * intensity).coerceIn(0.48, 1.0)
-                val c = ColorMath.lerpLinearRgbf(palette.first(), palette.last(), 0.5 + 0.5 * wave)
+                val wave = 0.7 * sin(t * 1.8) + 0.3 * sin(t * 3.4 + 1.1)
+                val k = 0.9 + 0.1 * wave * intensity
+                val c = ColorMath.lerpLinearRgbf(palette.first(), palette.last(), 0.5 + 0.5 * wave * intensity)
                 Triple(c.first * k, c.second * k, c.third * k)
             }
-            "storm" -> {
-                if (elapsed >= stormNext) {
-                    stormFlash = Random.nextDouble(0.75, 1.0)
-                    stormNext = if (Random.nextDouble() < 0.45) elapsed + Random.nextDouble(0.10, 0.26) else elapsed + Random.nextDouble(1.4, 5.0) / spd
-                }
-                stormFlash = max(0.0, stormFlash - dt * 6.0)
-                val bg = ColorMath.lerpLinearRgbf(palette[0], palette[min(1, palette.size - 1)], 0.5 + 0.5 * sin(t * 0.28))
-                val bolt = if (palette.size >= 3) palette.last() else Triple(0.88, 0.94, 1.0)
-                ColorMath.lerpLinearRgbf(bg, bolt, stormFlash.pow(1.5) * intensity)
+            "sparkle", "storm" -> {
+                val period = if (engine == "sparkle") 6.4 else 10.0
+                val phase = t * (2 * PI / period) + 0.4 * sin(t * 0.27)
+                val glow = (0.5 - 0.5 * cos(phase)).pow(2)
+                val background = if (palette.size > 1) palette.dropLast(1) else palette
+                val base = ColorMath.samplePaletteRgbf(background, t * 0.034)
+                ColorMath.lerpLinearRgbf(base, palette.last(), glow * intensity)
             }
             "breathe" -> {
                 val phase = (t / 8.0) % 1.0
                 val breath = (0.5 - 0.5 * cos(phase * 2.0 * PI)).pow(1.35)
-                val c = palette[(t / 8.0).toInt() % palette.size]
-                val k = ColorMath.lerp(ColorMath.lerp(0.38, 0.08, intensity), 1.0, breath)
+                val c = ColorMath.samplePaletteRgbf(palette, (t / 8.0 - 0.5) / palette.size)
+                val k = ColorMath.lerp(ColorMath.lerp(0.65, 0.30, intensity), 1.0, breath)
                 Triple(c.first * k, c.second * k, c.third * k)
             }
             "heartbeat" -> {
-                val cycle = (t * 0.92) % 1.0
-                val b1 = exp(-((cycle - 0.14) / 0.042).pow(2))
-                val b2 = 0.72 * exp(-((cycle - 0.30) / 0.055).pow(2))
+                val cycle = (t * 0.52) % 1.0
+                val b1 = exp(-((cycle - 0.23) / 0.095).pow(2))
+                val b2 = 0.65 * exp(-((cycle - 0.45) / 0.10).pow(2))
                 val pulse = ((b1 + b2) * intensity).coerceIn(0.0, 1.0)
                 val cHi = if (palette.size >= 2) palette.last() else Triple(1.0, 0.04, 0.22)
                 ColorMath.lerpLinearRgbf(palette[0], cHi, pulse)
-            }
-            "sparkle" -> {
-                if (elapsed >= sparkleNext) {
-                    sparkleVal = Random.nextDouble(0.55, 1.0)
-                    sparkleNext = elapsed + Random.nextDouble(0.18, 0.80) / spd
-                }
-                sparkleVal = max(0.0, sparkleVal - dt * 4.5)
-                val baseList = if (palette.size > 1) palette.dropLast(1) else palette
-                val base = ColorMath.samplePaletteRgbf(baseList, (t * 0.07) % 1.0)
-                ColorMath.lerpLinearRgbf(base, palette.last(), sparkleVal * intensity)
             }
             else -> ColorMath.samplePaletteRgbf(palette, (t * 0.09) % 1.0)
         }

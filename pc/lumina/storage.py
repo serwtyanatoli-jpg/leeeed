@@ -88,7 +88,7 @@ def set_windows_autostart(enabled: bool) -> bool:
 
 
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "config_version": 4,
+    "config_version": 5,
     "last_device_address": "",
     "last_device_name": "",
     "auto_connect": True,
@@ -265,11 +265,7 @@ class Storage:
                         cfg[k] = v
                 if not cfg.get("scenes"):
                     cfg["scenes"] = defaults
-                elif prev_ver < 4:
-                    # Seamless upgrade to v4: keep all custom_* scenes, refresh stock library to all 33 curated scenes
-                    customs = [s for s in cfg["scenes"] if str(s.get("id", "")).startswith("custom_")]
-                    cfg["scenes"] = customs + defaults
-                    cfg["config_version"] = 4
+                if prev_ver < 4:
                     cfg["favorite_scene_ids"] = list(DEFAULT_CONFIG["favorite_scene_ids"])
                     if cfg["calibration"].get("gamma") == 1.9:
                         cfg["calibration"]["gamma"] = 1.75
@@ -277,6 +273,20 @@ class Storage:
                         cfg["ambilight"]["fps"] = 15
                     if cfg["audio"].get("reaction_mode") == "wave":
                         cfg["audio"]["reaction_mode"] = "bass_punch"
+                if prev_ver < 5 and defaults:
+                    stock = {scene["id"]: scene for scene in defaults}
+                    custom = []
+                    for scene in cfg["scenes"]:
+                        preset = stock.get(scene.get("id"))
+                        if preset is None:
+                            custom.append(scene)
+                        elif (scene.get("name") != preset["name"]
+                              or scene.get("description") == "Свой генератор эффекта"
+                              or str(scene.get("description")).endswith(" цветовых узлов")):
+                            # The editor can save a modified template under its original ID.
+                            stock[scene["id"]] = scene
+                    cfg["scenes"] = custom + list(stock.values())
+                    cfg["config_version"] = 5
             except Exception:
                 pass
         return cfg
